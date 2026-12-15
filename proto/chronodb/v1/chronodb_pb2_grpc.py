@@ -64,6 +64,11 @@ class ChronoDBServiceStub(object):
                 request_serializer=proto_dot_chronodb_dot_v1_dot_chronodb__pb2.CloseEdgeRequest.SerializeToString,
                 response_deserializer=proto_dot_chronodb_dot_v1_dot_chronodb__pb2.CloseEdgeResponse.FromString,
                 _registered_method=True)
+        self.SupersedeEdge = channel.unary_unary(
+                '/chronodb.v1.ChronoDBService/SupersedeEdge',
+                request_serializer=proto_dot_chronodb_dot_v1_dot_chronodb__pb2.SupersedeEdgeRequest.SerializeToString,
+                response_deserializer=proto_dot_chronodb_dot_v1_dot_chronodb__pb2.SupersedeEdgeResponse.FromString,
+                _registered_method=True)
         self.GetHistory = channel.unary_unary(
                 '/chronodb.v1.ChronoDBService/GetHistory',
                 request_serializer=proto_dot_chronodb_dot_v1_dot_chronodb__pb2.GetHistoryRequest.SerializeToString,
@@ -172,6 +177,13 @@ class ChronoDBServiceServicer(object):
 
     def CloseEdge(self, request, context):
         """Missing associated documentation comment in .proto file."""
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def SupersedeEdge(self, request, context):
+        """Closes an edge and opens its replacement in one atomic write.
+        """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
@@ -296,6 +308,11 @@ def add_ChronoDBServiceServicer_to_server(servicer, server):
                     servicer.CloseEdge,
                     request_deserializer=proto_dot_chronodb_dot_v1_dot_chronodb__pb2.CloseEdgeRequest.FromString,
                     response_serializer=proto_dot_chronodb_dot_v1_dot_chronodb__pb2.CloseEdgeResponse.SerializeToString,
+            ),
+            'SupersedeEdge': grpc.unary_unary_rpc_method_handler(
+                    servicer.SupersedeEdge,
+                    request_deserializer=proto_dot_chronodb_dot_v1_dot_chronodb__pb2.SupersedeEdgeRequest.FromString,
+                    response_serializer=proto_dot_chronodb_dot_v1_dot_chronodb__pb2.SupersedeEdgeResponse.SerializeToString,
             ),
             'GetHistory': grpc.unary_unary_rpc_method_handler(
                     servicer.GetHistory,
@@ -530,6 +547,33 @@ class ChronoDBService(object):
             '/chronodb.v1.ChronoDBService/CloseEdge',
             proto_dot_chronodb_dot_v1_dot_chronodb__pb2.CloseEdgeRequest.SerializeToString,
             proto_dot_chronodb_dot_v1_dot_chronodb__pb2.CloseEdgeResponse.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def SupersedeEdge(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/chronodb.v1.ChronoDBService/SupersedeEdge',
+            proto_dot_chronodb_dot_v1_dot_chronodb__pb2.SupersedeEdgeRequest.SerializeToString,
+            proto_dot_chronodb_dot_v1_dot_chronodb__pb2.SupersedeEdgeResponse.FromString,
             options,
             channel_credentials,
             insecure,

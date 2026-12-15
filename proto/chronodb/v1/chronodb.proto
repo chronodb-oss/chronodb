@@ -12,6 +12,8 @@ service ChronoDBService {
   rpc GetEdge(GetEdgeRequest) returns (GetEdgeResponse);
   rpc ListEdges(ListEdgesRequest) returns (ListEdgesResponse);
   rpc CloseEdge(CloseEdgeRequest) returns (CloseEdgeResponse);
+  // Closes an edge and opens its replacement in one atomic write.
+  rpc SupersedeEdge(SupersedeEdgeRequest) returns (SupersedeEdgeResponse);
 
   // Temporal & graph plane
   rpc GetHistory(GetHistoryRequest) returns (GetHistoryResponse);
@@ -41,6 +43,8 @@ service ChronoDBService {
 //   - commit_t is Unix nanoseconds (transaction time).
 //   - Validity is the half-open interval [valid_from, valid_to); valid_to = 0 on ingest means
 //     "current" (open-ended).
+//   - as_of selects the database state at a transaction time; 0 means the latest state. Times in
+//     the future are rejected, because their answer could still change.
 message Edge {
   uint64 id = 1;
   repeated float vector = 2 [packed = true];
@@ -52,7 +56,10 @@ message Edge {
   string relation = 6;      // Type of link (e.g., "DeviceID", "UserAction")
   uint64 from_node = 7;     // Source for graph visualization (optional)
   uint64 to_node = 8;       // Target for graph visualization (optional)
-  int64 commit_t = 9;       // Transaction time, Unix nanoseconds
+  int64 commit_t = 9;       // Transaction time, Unix nanoseconds; assigned by the server
+  // Transaction time at which this version was replaced or retracted; 0 while it is the latest.
+  // Only set by GetHistory.
+  int64 superseded_t = 10;
 }
 
 message IngestRequest {
@@ -67,6 +74,7 @@ message SearchRequest {
   repeated float query_vector = 1 [packed = true];
   int32 k = 2;
   int64 valid_at = 3; // Unix seconds; 0 means now
+  int64 as_of = 4;    // Unix nanoseconds; 0 means the latest state
 }
 
 message SearchResult {
@@ -84,6 +92,9 @@ message SearchResponse {
 
 message DeleteRequest {
   repeated uint64 ids = 1;
+  // false erases the edges and their whole history, and their ids may be reused.
+  // true withdraws them from current results but keeps them readable with as_of.
+  bool keep_history = 2;
 }
 
 message DeleteResponse {
@@ -93,6 +104,7 @@ message DeleteResponse {
 message GetEdgeRequest {
   uint64 id = 1;
   int64 valid_at = 2;
+  int64 as_of = 3; // Unix nanoseconds; 0 means the latest state
 }
 
 message GetEdgeResponse {
@@ -103,6 +115,9 @@ message ListEdgesRequest {
   uint32 limit = 1;
   uint64 offset = 2;
   int64 valid_at = 3;
+  // Unix nanoseconds; 0 means the latest state. Pass the same as_of for every page to keep
+  // concurrent writes from shifting the offsets.
+  int64 as_of = 4;
 }
 
 message ListEdgesResponse {
@@ -113,11 +128,24 @@ message ListEdgesResponse {
 message CloseEdgeRequest {
   uint64 id = 1;
   int64 valid_to = 2;
-  int64 commit_t = 3;
+  int64 commit_t = 3; // Ignored; the server assigns commit times
 }
 
 message CloseEdgeResponse {
   bool closed = 1;
+}
+
+message SupersedeEdgeRequest {
+  uint64 id = 1; // Edge to close
+  int64 at = 2;  // Unix seconds at which the successor takes over; 0 means now
+  // The replacement. Its vector is required. relation, from_node, to_node and valid_to are
+  // inherited from the closed edge when unset. id and valid_from must be unset.
+  Edge successor = 3;
+}
+
+message SupersedeEdgeResponse {
+  uint64 id = 1;       // ID of the successor
+  int64 commit_t = 2;  // Transaction time of the close and the new edge
 }
 
 message GetHistoryRequest {
@@ -125,7 +153,7 @@ message GetHistoryRequest {
 }
 
 message GetHistoryResponse {
-  repeated Edge versions = 1; // Ordered by commit_t
+  repeated Edge versions = 1; // Every version the database has held, oldest commit_t first
 }
 
 message GetNeighborsRequest {

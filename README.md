@@ -143,7 +143,7 @@ func main() {
 }
 ```
 
-`valid_to = 0` on ingest means the edge is still open. Close it later with `CloseEdge` and write the successor with `valid_from` set to that same timestamp. The two versions share a boundary and never overlap. Search at the earlier time returns the old payload. Search after the boundary returns the new one. [examples/cohere-wikipedia](examples/cohere-wikipedia/README.md) runs this against a Wikipedia embedding shard.
+`valid_to = 0` on ingest means the edge is still open. Replace it with `SupersedeEdge`, which closes the old edge and opens the new one at the same timestamp in one atomic write, or end it without a successor with `CloseEdge`. The two edges share a boundary and never overlap. Search at the earlier time returns the old payload. Search after the boundary returns the new one. [examples/cohere-wikipedia](examples/cohere-wikipedia/README.md) runs this against a Wikipedia embedding shard.
 
 ## The record
 
@@ -155,11 +155,26 @@ A versioned vector edge is the only stored object.
 | `vector` | Embedding. Stored as int8 by default, float32 when configured. |
 | `from_node`, `to_node`, `relation` | The graph edge. `relation` is a `uint16`. A numeric string is parsed; any other string is hashed. |
 | `valid_from`, `valid_to` | When the fact was true. Unix **seconds**. Half-open interval `[valid_from, valid_to)`. |
-| `commit_t` | When ChronoDB recorded it. Unix **nanoseconds**. Search does not filter on this clock. |
+| `commit_t` | When ChronoDB recorded it. Unix **nanoseconds**. The server assigns it. `as_of` reads filter on this clock. |
 | `payload` | Opaque bytes. Returned with search hits. |
 | attributes | In-process only. Interned `key:value` tags, filtered with Roaring bitmaps. The gRPC `Edge` message does not carry them yet. |
 
-Valid time is when the fact held in the world. Commit time is when the row was written. Search filters on valid time. Closing an edge sets `valid_to` on that same id. The successor is a new edge, opened at the same timestamp, so the two windows meet and do not overlap. The store keeps the current row for each id.
+Valid time is when the fact held in the world. Commit time is when the row was written. Search filters on valid time, and on commit time when you pass `as_of`. Closing an edge writes a new version of that same id with `valid_to` set. The successor is a new edge, opened at the same timestamp, so the two windows meet and do not overlap.
+
+### What did we know, and when?
+
+Nothing is overwritten. When an edge is closed, re-ingested, or retracted, its earlier version stays in the store. The two clocks then answer different questions:
+
+| Query | Answers |
+| --- | --- |
+| `valid_at = T` | What was true at T, according to everything known today. |
+| `valid_at = T, as_of = S` | What we believed at S about T, before any later correction. |
+
+`as_of` is Unix nanoseconds on `Search`, `GetEdge` and `ListEdges`; 0 means the latest state. The state at a given `as_of` never changes, even while writes are running. (Search is still approximate: the index may rank a near-tie differently once it has grown.) A time in the future is rejected, because its answer could still change. `GetHistory` lists every version of an id.
+
+`Delete` is the exception: by default it erases an edge and its history, so `as_of` no longer finds it. Pass `keep_history = true` to withdraw the edge from current results and keep its past.
+
+Databases from earlier releases open as they are. Those releases did not keep old versions, so history starts with the first write after the upgrade.
 
 On the gRPC `Search` call, `valid_at = 0` means now. Inside the process, `ValidAt: -1` skips the time check, and `ValidAt: 0` means the Unix epoch.
 
@@ -174,22 +189,26 @@ On the gRPC `Search` call, `valid_at = 0` means now. Inside the process, `ValidA
 A fused search does four things, in order:
 
 1. Intersect Roaring bitmaps when the query includes attribute tags. The gRPC `Search` RPC does not take tags yet. The in-process executor does.
-2. Walk an in-memory HNSW index. Nodes outside the validity window, or outside the bitmap, are skipped during the walk.
+2. Find the nearest vectors that pass the validity window, the bitmap, and `as_of`. When many rows pass, this is a walk of an in-memory HNSW graph that skips the others on the way. When few pass, it compares the query with each of them, which is faster there and exact. The engine estimates both costs per query and picks the cheaper.
 3. Load the surviving edge rows from Badger.
 4. Optionally expand each hit with a temporal BFS over the property graph, from its source and target, up to 3 hops. That expansion is on the in-process executor.
 
-The default HNSW settings are SQ8, cosine, `M=16`, `efConstruction=200`, `efSearch=20`. A float32 index, and L2 distance, are available when the engine is opened in-process with another config. `chronod` uses the default.
+Revisions of one fact usually have nearly the same embedding. The index keeps such near-duplicates together on one graph node, so a long revision chain does not crowd other facts out of a search.
 
-On close, the HNSW graph is written to `hnsw.snap` next to the Badger directory. The next open loads that snapshot and replays any edges committed after it. If the snapshot is unreadable, startup rebuilds the index from the edge keys.
+The default HNSW settings are SQ8, cosine, `M=16`, `efConstruction=200`, `efSearch=64`. A float32 index, and L2 distance, are available when the engine is opened in-process with another config. `chronod` uses the default.
+
+On close, the HNSW graph is written to `hnsw.snap` next to the Badger directory. The next open loads that snapshot and corrects it against the edge rows, so a crash or an old snapshot cannot bring back a closed or deleted edge. If the snapshot is unreadable, or was written by a version with an older format, startup rebuilds the index from the edge rows. Attribute bitmaps are always rebuilt from them.
 
 Badger key families:
 
 | Prefix | Contents |
 | --- | --- |
-| `e:` | Edge rows |
+| `e:` | Current version of each edge |
+| `v:` | Earlier versions. A close stores only the changed header, not a second copy of the vector and payload. |
 | `g:` `r:` | Forward and reverse adjacency |
+| `G:` `R:` | Adjacency that only earlier versions had, for `as_of` graph reads |
 | `t:` `c:` | Valid time and commit time |
-| `a:` `k:` `b:` | Attribute names, tag dictionary, Roaring bitmaps |
+| `a:` `k:` | Attribute names, tag dictionary |
 
 ## gRPC
 
@@ -198,11 +217,12 @@ The contract is [`proto/chronodb/v1/chronodb.proto`](proto/chronodb/v1/chronodb.
 | RPC | Use it to |
 | --- | --- |
 | `Ingest` | Stream batches of edges. Client streaming. |
-| `Search` | k nearest neighbors at a `valid_at`. |
+| `Search` | k nearest neighbors at a `valid_at`, optionally `as_of` an earlier commit time. |
 | `GetEdge` `ListEdges` | Read one edge, or a page of them. |
 | `CloseEdge` | End a validity window. |
-| `Delete` | Remove edges from the store and the indexes. |
-| `GetHistory` | The current row for an id. Older payloads for the same id are not retained. |
+| `SupersedeEdge` | Close an edge and open its successor in one atomic write. |
+| `Delete` | Erase edges and their history, or retract them with `keep_history`. |
+| `GetHistory` | Every version of an id, oldest commit first. |
 | `GetNeighbors` | Neighborhood in the HNSW index, out to a depth. This is the vector graph, separate from the property-graph BFS. |
 | `GetStats` `Health` | Node counts, disk usage, uptime. |
 | `ExportSnapshot` `RestoreSnapshot` | Copy the vector snapshot out and back. |
@@ -258,19 +278,21 @@ go run ./cmd/chronicle --db ./data graph 42
 
 ## Benchmark
 
-A published float32 run on [SIFT1M](http://corpus-texmex.irisa.fr/) (1,000,000 vectors, 128 dimensions, 10,000 queries, L2). This is the float32 index, not the default SQ8 server. Full notes and frozen JSON for that run live in the sibling [chronodb-docs](https://github.com/chrono-database/chronodb-docs) archive (`archive/benchmarks/sift1m/`).
+A float32 run on [SIFT1M](http://corpus-texmex.irisa.fr/) (1,000,000 vectors, 128 dimensions, 10,000 queries, L2, `efConstruction=200`) on a 4-core laptop (Intel i5-1038NG7), one query at a time. This is the float32 index, not the default SQ8 server.
 
-| efSearch | Recall@10 | p50 | QPS |
-| ---: | ---: | ---: | ---: |
-| 64 | 0.910 | 2.80 ms | 355 |
-| 128 | 0.962 | 5.24 ms | 194 |
-| 256 | 0.987 | 10.1 ms | 101 |
-| 512 | 0.996 | 20.4 ms | 50 |
+| efSearch | Recall@10 | p50 | p99 | QPS |
+| ---: | ---: | ---: | ---: | ---: |
+| 64 | 0.965 | 0.38 ms | 0.57 ms | 2,664 |
+| 128 | 0.990 | 0.71 ms | 1.01 ms | 1,457 |
+| 256 | 0.998 | 1.26 ms | 1.82 ms | 820 |
+| 512 | 0.999 | 2.22 ms | 3.16 ms | 466 |
+
+Loading took 15 minutes (1,081 edges/s, stored and indexed). Reopening from the snapshot takes 6 seconds. Earlier runs are archived in the sibling [chronodb-docs](https://github.com/chrono-database/chronodb-docs) (`archive/benchmarks/sift1m/`).
 
 Reproduce it when `datasets/sift` is present (see [bench/sift/README.md](bench/sift/README.md)):
 
 ```bash
-make sift
+go run ./bench/sift -data ./datasets/sift -float -ef-construction 200
 ```
 
 ## Example
@@ -283,7 +305,8 @@ make sift
 make build             # go build ./...
 make test              # go test ./...
 make lint              # golangci-lint run ./...
-make proto             # regenerate Go stubs from the proto
+make proto             # regenerate Go and Python stubs from the proto
+make proto-check       # fail if the checked-in stubs are out of date
 make verify-pr         # production gates (PR tier)
 ```
 

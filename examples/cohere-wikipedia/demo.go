@@ -48,7 +48,7 @@ func RunShowcase(db *engine.DB) error {
 
 	if fg := idx.Vectors().FloatGraph(); fg != nil {
 		fmt.Printf("HNSW float: metric=%s EfSearch=%d efConstruction=%d M=%d nodes=%d dims=%d (IndexConfig; demo does not override EfSearch)\n",
-			hnswMetricName(fg.Metric), fg.EfSearch, fg.EfConstruction, fg.M, idx.Vectors().VectorNodeCount(), fg.Dims())
+			hnswMetricName(fg.Metric()), fg.EfSearch, fg.EfConstruction, fg.M, idx.Vectors().VectorNodeCount(), fg.Dims())
 	}
 
 	queryVec, baseEdge, pickReason, err := findQueryVector(store)
@@ -372,7 +372,7 @@ func summarizeHitDistances(hits []*engine.HitEdge) string {
 	return msg
 }
 
-func hnswMetricName(m hnsw.DistanceMetric) string {
+func hnswMetricName(m hnsw.Metric) string {
 	switch m {
 	case hnsw.MetricL2:
 		return "L2"

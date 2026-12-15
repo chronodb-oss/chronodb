@@ -8,6 +8,7 @@ import (
 // Engine provides graph traversal over the Badger-backed adjacency indices.
 type Engine struct {
 	store *badger.Store
+	asOf  int64 // transaction time of every read; 0 = latest
 }
 
 // NewEngine constructs a graph engine bound to the given store.
@@ -15,15 +16,19 @@ func NewEngine(store *badger.Store) *Engine {
 	return &Engine{store: store}
 }
 
+// AsOf returns an engine that reads the graph as the database knew it at transaction time asOf
+// (Unix nanoseconds). Zero means the latest state.
+func (g *Engine) AsOf(asOf int64) *Engine { return &Engine{store: g.store, asOf: asOf} }
+
 // ForwardIter returns an iterator over outgoing edges from nodeID.
 // relation 0 matches any relation. validAt is Unix seconds (see core.NowValidTime).
 func (g *Engine) ForwardIter(nodeID uint64, validAt int64, relation uint16) EdgeIterator {
-	return NewForwardIterator(g.store, nodeID, validAt, relation)
+	return newAdjacencyIter(g.store, nodeID, false, validAt, g.asOf, relation)
 }
 
 // ReverseIter returns an iterator over incoming edges to nodeID.
 func (g *Engine) ReverseIter(nodeID uint64, validAt int64, relation uint16) EdgeIterator {
-	return NewReverseIterator(g.store, nodeID, validAt, relation)
+	return newAdjacencyIter(g.store, nodeID, true, validAt, g.asOf, relation)
 }
 
 // Neighbors returns target node IDs for all outgoing edges from nodeID (no temporal filter).

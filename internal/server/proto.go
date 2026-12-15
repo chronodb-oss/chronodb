@@ -2,6 +2,8 @@ package server
 
 import (
 	"fmt"
+	"hash/fnv"
+	"strconv"
 
 	chronodbv1 "github.com/chronodb-oss/chronodb/gen/go/chronodb/v1"
 	"github.com/chronodb-oss/chronodb/internal/core"
@@ -26,4 +28,17 @@ func coreEdgeToProto(e *core.Edge) *chronodbv1.Edge {
 		ToNode:    e.Target,
 		CommitT:   e.CommitT,
 	}
+}
+
+// relationID maps a relation to its stored form: small numbers as they are, names by hash.
+func relationID(r string) uint16 {
+	if r == "" {
+		return 0
+	}
+	if n, err := strconv.ParseUint(r, 10, 16); err == nil {
+		return uint16(n)
+	}
+	h := fnv.New32a()
+	h.Write([]byte(r))
+	return uint16(h.Sum32())
 }

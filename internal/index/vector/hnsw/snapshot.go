@@ -1,381 +1,260 @@
 package hnsw
 
-// Snapshot on-disk encoding uses binary.BigEndian for all multi-byte fields.
-
 import (
-	"bytes"
+	"bufio"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"hash/crc32"
 	"io"
-	"math"
-	"slices"
 )
 
-// Snapshot v2 magic and header layout (mmap-friendly fixed prefix).
-const (
-	snapshotMagic      = "CHv2" // int8 / SQ8 graph
-	snapshotMagicFloat = "CHvf" // float32 graph (same header layout as CHv2)
-	snapshotVersion    = uint16(1)
-	headerSize         = 56
-	headerCRCOffset    = 52
-)
+// A snapshot is a dump of the index's arrays, little-endian:
+//
+//	header and its CRC-32
+//	by slot: keys, states, parents, upper-layer counts
+//	upper-layer links, base-layer links, vectors
+//	CRC-32 of everything after the header
+//
+// Link counts and slots are checked on import as well, so a damaged or hostile file yields an
+// error rather than a panic in a later search.
 
-// SnapshotHeader is the fixed 56-byte file prefix (last 4 bytes = CRC32 of [0:52)).
-type SnapshotHeader struct {
-	Version     uint16
-	Metric      DistanceMetric
-	M           int
-	EfSearch    int
-	Ml          float64
-	Dims        uint32
-	NumLayers   uint32
-	NumNodes    uint32 // base-layer count
-	EntryKey    uint64 // top-layer search entry
-	LastCommitT int64
+const snapshotMagic = "CHv3"
+
+// ErrSnapshotFormat is returned for data that is not a snapshot in the current format. Formats
+// up to CHv2/CHvf held a different graph and are not read.
+var ErrSnapshotFormat = errors.New("hnsw: not a CHv3 snapshot")
+
+type snapshotHeader struct {
+	Magic  [4]byte
+	Elem   uint8 // bytes per vector component: 1 for int8, 4 for float32
+	Metric Metric
+	_      uint16
+	M      uint32
+	Dims   uint32
+	Slots  uint32
+	Entry  uint32
 }
 
-func metricByte(m DistanceMetric) byte {
-	if m == 0 {
-		return byte(MetricCosine)
-	}
-	return byte(m)
+func elemSize[T Elem]() uint8 {
+	var zero T
+	return uint8(binary.Size(zero))
 }
 
-func distanceFromMetric(m DistanceMetric) (DistanceFunc, DistanceMetric) {
-	switch m {
-	case MetricL2:
-		return EuclideanDistance, MetricL2
-	default:
-		return CosineDistance, MetricCosine
+// WriteSnapshot writes the index to w. It only reads the index.
+func (g *Index[T]) WriteSnapshot(w io.Writer) error {
+	buf := bufio.NewWriterSize(w, 1<<20)
+	h := snapshotHeader{
+		Elem: elemSize[T](), Metric: g.space.metric, M: uint32(g.M),
+		Dims: uint32(g.dims), Slots: uint32(len(g.keys)), Entry: g.entry,
 	}
-}
-
-func topEntryKey(g *Graph) uint64 {
-	if len(g.layers) == 0 {
-		return 0
-	}
-	top := g.layers[len(g.layers)-1]
-	if top == nil || len(top.nodes) == 0 {
-		return 0
-	}
-	e := top.entry()
-	if e == nil {
-		return 0
-	}
-	return e.Key
-}
-
-func writeHeader(w io.Writer, h SnapshotHeader) error {
-	return writeHeaderMagic(w, snapshotMagic, h)
-}
-
-func writeHeaderMagic(w io.Writer, magic string, h SnapshotHeader) error {
-	if len(magic) != 4 {
-		panic("hnsw: snapshot magic must be 4 bytes")
-	}
-	var buf [headerSize]byte
-	copy(buf[0:4], magic)
-	binary.BigEndian.PutUint16(buf[4:6], h.Version)
-	buf[6] = metricByte(h.Metric)
-	buf[7] = 0
-	binary.BigEndian.PutUint32(buf[8:12], uint32(h.M))
-	binary.BigEndian.PutUint32(buf[12:16], uint32(h.EfSearch))
-	binary.BigEndian.PutUint64(buf[16:24], math.Float64bits(h.Ml))
-	binary.BigEndian.PutUint32(buf[24:28], h.Dims)
-	binary.BigEndian.PutUint32(buf[28:32], h.NumLayers)
-	binary.BigEndian.PutUint32(buf[32:36], h.NumNodes)
-	binary.BigEndian.PutUint64(buf[36:44], h.EntryKey)
-	binary.BigEndian.PutUint64(buf[44:52], uint64(h.LastCommitT))
-	sum := crc32.ChecksumIEEE(buf[0:headerCRCOffset])
-	binary.BigEndian.PutUint32(buf[headerCRCOffset:headerSize], sum)
-	_, err := w.Write(buf[:])
-	return err
-}
-
-func readHeader(r io.Reader) (SnapshotHeader, string, error) {
-	var buf [headerSize]byte
-	if _, err := io.ReadFull(r, buf[:]); err != nil {
-		return SnapshotHeader{}, "", err
-	}
-	m := string(buf[0:4])
-	if m != snapshotMagic && m != snapshotMagicFloat {
-		return SnapshotHeader{}, m, fmt.Errorf("hnsw: bad snapshot magic %q", m)
-	}
-	want := binary.BigEndian.Uint32(buf[headerCRCOffset:headerSize])
-	got := crc32.ChecksumIEEE(buf[0:headerCRCOffset])
-	if want != got {
-		return SnapshotHeader{}, m, fmt.Errorf("hnsw: header CRC mismatch")
-	}
-	h := SnapshotHeader{
-		Version:     binary.BigEndian.Uint16(buf[4:6]),
-		Metric:      DistanceMetric(buf[6]),
-		M:           int(binary.BigEndian.Uint32(buf[8:12])),
-		EfSearch:    int(binary.BigEndian.Uint32(buf[12:16])),
-		Ml:          math.Float64frombits(binary.BigEndian.Uint64(buf[16:24])),
-		Dims:        binary.BigEndian.Uint32(buf[24:28]),
-		NumLayers:   binary.BigEndian.Uint32(buf[28:32]),
-		NumNodes:    binary.BigEndian.Uint32(buf[32:36]),
-		EntryKey:    binary.BigEndian.Uint64(buf[36:44]),
-		LastCommitT: int64(binary.BigEndian.Uint64(buf[44:52])),
-	}
-	return h, m, nil
-}
-
-// ExportSnapshot writes the full v2 binary snapshot (header + layers with CRC).
-func (g *Graph) ExportSnapshot(w io.Writer, lastCommitT int64) error {
-	if g.Distance == nil {
-		return errors.New("hnsw: Distance must be set before ExportSnapshot")
-	}
-	numLayers := uint32(len(g.layers))
-	var numNodes uint32
-	var dims uint32
-	if numLayers > 0 && g.layers[0] != nil {
-		numNodes = uint32(g.layers[0].size())
-		if n := g.layers[0].entry(); n != nil {
-			dims = uint32(len(n.Value))
-		}
-	}
-	h := SnapshotHeader{
-		Version:     snapshotVersion,
-		Metric:      g.Metric,
-		M:           g.M,
-		EfSearch:    g.EfSearch,
-		Ml:          g.Ml,
-		Dims:        dims,
-		NumLayers:   numLayers,
-		NumNodes:    numNodes,
-		EntryKey:    topEntryKey(g),
-		LastCommitT: lastCommitT,
-	}
-	if err := writeHeader(w, h); err != nil {
+	copy(h.Magic[:], snapshotMagic)
+	if err := writeSummed(buf, h); err != nil {
 		return err
 	}
-	if numLayers == 0 {
-		return nil
+	levels := make([]uint8, len(g.keys))
+	var upper []uint32
+	for s, links := range g.upper {
+		levels[s] = uint8(g.level(uint32(s)))
+		upper = append(upper, links...)
 	}
-	// Base layer first so import can attach upper-layer vectors from base nodes.
-	for li := 0; li < len(g.layers); li++ {
-		if err := writeLayer(w, g, li); err != nil {
+	parts := []any{g.keys, g.state, g.parent, levels, upper}
+	for _, c := range g.base.used() {
+		parts = append(parts, c)
+	}
+	for _, c := range g.vecs.used() {
+		parts = append(parts, c)
+	}
+	if err := writeSummed(buf, parts...); err != nil {
+		return err
+	}
+	return buf.Flush()
+}
+
+// writeSummed writes parts followed by their CRC-32.
+func writeSummed(w io.Writer, parts ...any) error {
+	sum := crc32.NewIEEE()
+	out := io.MultiWriter(w, sum)
+	for _, p := range parts {
+		if err := binary.Write(out, binary.LittleEndian, p); err != nil {
 			return err
 		}
+	}
+	return binary.Write(w, binary.LittleEndian, sum.Sum32())
+}
+
+// ReadSnapshot reads an index written by WriteSnapshot. Exactly one of the results is set,
+// depending on the vector type. The caller sets EfConstruction and EfSearch.
+func ReadSnapshot(r io.Reader) (*Graph, *FloatGraph, error) {
+	br := bufio.NewReaderSize(r, 1<<20)
+	if magic, err := br.Peek(len(snapshotMagic)); err != nil || string(magic) != snapshotMagic {
+		return nil, nil, ErrSnapshotFormat
+	}
+	var h snapshotHeader
+	sum := crc32.NewIEEE()
+	if err := binary.Read(io.TeeReader(br, sum), binary.LittleEndian, &h); err != nil {
+		return nil, nil, fmt.Errorf("hnsw: snapshot header: %w", err)
+	}
+	if err := checkSum(br, sum.Sum32()); err != nil {
+		return nil, nil, err
+	}
+	if h.Metric > MetricL2 || h.M < 2 || h.M > 1<<12 || h.Dims > 1<<20 || (h.Slots > 0) != (h.Dims > 0) {
+		return nil, nil, errors.New("hnsw: snapshot header out of range")
+	}
+	switch h.Elem {
+	case elemSize[int8]():
+		g, err := readBody[int8](br, h)
+		return g, nil, err
+	case elemSize[float32]():
+		g, err := readBody[float32](br, h)
+		return nil, g, err
+	}
+	return nil, nil, fmt.Errorf("hnsw: snapshot has unknown vector type %d", h.Elem)
+}
+
+func checkSum(r io.Reader, got uint32) error {
+	var want uint32
+	if err := binary.Read(r, binary.LittleEndian, &want); err != nil {
+		return fmt.Errorf("hnsw: snapshot checksum: %w", err)
+	}
+	if got != want {
+		return errors.New("hnsw: snapshot checksum mismatch")
 	}
 	return nil
 }
 
-func writeLayer(w io.Writer, g *Graph, layerIdx int) error {
-	lay := g.layers[layerIdx]
-	var keys []uint64
-	for k := range lay.nodes {
-		keys = append(keys, k)
+func readBody[T Elem](br io.Reader, h snapshotHeader) (*Index[T], error) {
+	g := New[T](h.Metric)
+	g.M = int(h.M)
+	if h.Slots == 0 {
+		return g, checkSum(br, crc32.ChecksumIEEE(nil))
 	}
-	slices.Sort(keys)
-
-	var payload bytes.Buffer
-	if err := binary.Write(&payload, binary.BigEndian, uint32(len(keys))); err != nil {
-		return err
+	g.setDims(int(h.Dims))
+	sum := crc32.NewIEEE()
+	r := &sliceReader{r: io.TeeReader(br, sum)}
+	n := int(h.Slots)
+	g.keys = readSlice[uint64](r, n)
+	g.state = readSlice[uint8](r, n)
+	g.parent = readSlice[uint32](r, n)
+	levels := readSlice[uint8](r, n)
+	if r.err != nil {
+		return nil, r.err
 	}
-	base := g.layers[0]
-	for _, key := range keys {
-		node := lay.nodes[key]
-		if err := binary.Write(&payload, binary.BigEndian, key); err != nil {
-			return err
-		}
-		if layerIdx == 0 {
-			bn := base.nodes[key]
-			if bn == nil {
-				return fmt.Errorf("hnsw: missing base node %d", key)
-			}
-			dim := uint32(len(bn.Value))
-			if err := binary.Write(&payload, binary.BigEndian, dim); err != nil {
-				return err
-			}
-			for _, b := range bn.Value {
-				payload.WriteByte(byte(b))
-			}
-		}
-		nbs := neighborKeysSorted(node)
-		if err := binary.Write(&payload, binary.BigEndian, uint32(len(nbs))); err != nil {
-			return err
-		}
-		for _, nk := range nbs {
-			if err := binary.Write(&payload, binary.BigEndian, nk); err != nil {
-				return err
-			}
+	g.upper = make([][]uint32, n)
+	for s, l := range levels {
+		if l > 0 {
+			g.upper[s] = readSlice[uint32](r, int(l)*(g.M+1))
 		}
 	}
-	pbytes := payload.Bytes()
-	sum := crc32.ChecksumIEEE(pbytes)
-	var lenBuf [4]byte
-	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(pbytes)))
-	if _, err := w.Write(lenBuf[:]); err != nil {
-		return err
+	readRows(r, &g.base, n)
+	readRows(r, &g.vecs, n)
+	if r.err != nil {
+		return nil, r.err
 	}
-	if _, err := w.Write(pbytes); err != nil {
-		return err
+	if err := checkSum(br, sum.Sum32()); err != nil {
+		return nil, err
 	}
-	var crcb [4]byte
-	binary.BigEndian.PutUint32(crcb[:], sum)
-	_, err := w.Write(crcb[:])
-	return err
+	g.entry = h.Entry
+	return g, g.restore()
 }
 
-func neighborKeysSorted(n *layerNode) []uint64 {
-	if n == nil || len(n.neighbors) == 0 {
-		return nil
-	}
-	keys := make([]uint64, len(n.neighbors))
-	for i, ref := range n.neighbors {
-		keys[i] = ref.key
-	}
-	return keys
+// sliceReader remembers the first error, so that a run of reads can be checked once.
+type sliceReader struct {
+	r   io.Reader
+	err error
 }
 
-type layerRec struct {
-	key       uint64
-	neighbors []uint64
-}
-
-// ImportSnapshot reads a v2 snapshot and reconstructs the graph.
-func ImportSnapshot(r io.Reader) (*Graph, SnapshotHeader, error) {
-	h, magic, err := readHeader(r)
-	if err != nil {
-		return nil, SnapshotHeader{}, err
-	}
-	if magic != snapshotMagic {
-		return nil, h, fmt.Errorf("hnsw: expected %s int8 snapshot, got %q (use ImportFloatSnapshot for float32)", snapshotMagic, magic)
-	}
-	if h.Version != snapshotVersion {
-		return nil, h, fmt.Errorf("hnsw: unsupported snapshot version %d", h.Version)
-	}
-	dist, metric := distanceFromMetric(h.Metric)
-	g := NewGraph()
-	g.M = h.M
-	g.EfSearch = h.EfSearch
-	g.Ml = h.Ml
-	g.Distance = dist
-	g.Metric = metric
-	g.Rng = defaultRand()
-
-	if h.NumLayers == 0 {
-		return g, h, nil
-	}
-
-	g.layers = make([]*layer, h.NumLayers)
-	for i := range g.layers {
-		g.layers[i] = &layer{nodes: make(map[uint64]*layerNode, 1024)}
-	}
-
-	var vecBacking []int8
-	if h.NumNodes > 0 && h.Dims > 0 {
-		vecBacking = make([]int8, uint64(h.NumNodes)*uint64(h.Dims))
-	}
-
-	for li := 0; li < int(h.NumLayers); li++ {
-		if err := importLayer(r, g, li, vecBacking, h.Dims); err != nil {
-			return nil, h, err
+// readSlice reads n elements a block at a time, so a false n fails before it allocates much.
+func readSlice[T any](r *sliceReader, n int) []T {
+	var out []T
+	for len(out) < n && r.err == nil {
+		block := make([]T, min(n-len(out), 1<<16))
+		if err := binary.Read(r.r, binary.LittleEndian, block); err != nil {
+			r.err = fmt.Errorf("hnsw: snapshot body: %w", err)
 		}
-	}
-
-	return g, h, nil
-}
-
-func importLayer(r io.Reader, g *Graph, layerIdx int, vecBacking []int8, globalDims uint32) error {
-	var plen uint32
-	if err := binary.Read(r, binary.BigEndian, &plen); err != nil {
-		return err
-	}
-	raw := make([]byte, plen)
-	if _, err := io.ReadFull(r, raw); err != nil {
-		return err
-	}
-	var crc uint32
-	if err := binary.Read(r, binary.BigEndian, &crc); err != nil {
-		return err
-	}
-	if crc32.ChecksumIEEE(raw) != crc {
-		return fmt.Errorf("hnsw: layer %d CRC mismatch", layerIdx)
-	}
-
-	br := bytes.NewReader(raw)
-	var ncount uint32
-	if err := binary.Read(br, binary.BigEndian, &ncount); err != nil {
-		return err
-	}
-
-	lay := g.layers[layerIdx]
-	base := g.layers[0]
-	recs := make([]layerRec, 0, ncount)
-
-	for i := uint32(0); i < ncount; i++ {
-		var key uint64
-		if err := binary.Read(br, binary.BigEndian, &key); err != nil {
-			return err
-		}
-		var vec []int8
-		if layerIdx == 0 {
-			var dim uint32
-			if err := binary.Read(br, binary.BigEndian, &dim); err != nil {
-				return err
-			}
-			if dim != globalDims {
-				return fmt.Errorf("hnsw: dim mismatch %d vs header %d", dim, globalDims)
-			}
-			off := int(i) * int(dim)
-			vec = vecBacking[off : off+int(dim)]
-			tmp := make([]byte, dim)
-			if _, err := io.ReadFull(br, tmp); err != nil {
-				return err
-			}
-			for j := range vec {
-				vec[j] = int8(tmp[j])
-			}
+		if out == nil {
+			out = block
 		} else {
-			bn, ok := base.nodes[key]
-			if !ok {
-				return fmt.Errorf("hnsw: upper layer key %d not in base", key)
-			}
-			vec = bn.Value
+			out = append(out, block...)
 		}
-		var nbCount uint32
-		if err := binary.Read(br, binary.BigEndian, &nbCount); err != nil {
-			return err
-		}
-		nbs := make([]uint64, nbCount)
-		for j := range nbs {
-			if err := binary.Read(br, binary.BigEndian, &nbs[j]); err != nil {
-				return err
-			}
-		}
-		ln := &layerNode{Node: Node{Key: key, Value: vec}}
-		lay.nodes[key] = ln
-		recs = append(recs, layerRec{key: key, neighbors: nbs})
 	}
+	return out
+}
 
-	for _, rec := range recs {
-		ln := lay.nodes[rec.key]
-		if len(rec.neighbors) == 0 {
+func readRows[T any](r *sliceReader, c *chunked[T], rows int) {
+	for c.rows < rows && r.err == nil {
+		c.grow()
+		c.rows = min(rows, c.rows-1+1<<c.shift)
+		used := c.used()
+		if err := binary.Read(r.r, binary.LittleEndian, used[len(used)-1]); err != nil {
+			r.err = fmt.Errorf("hnsw: snapshot body: %w", err)
+		}
+	}
+}
+
+// restore checks the arrays read from a snapshot and derives everything else from them.
+func (g *Index[T]) restore() error {
+	errCorrupt := errors.New("hnsw: snapshot is inconsistent")
+	n := uint32(len(g.keys))
+	isNode := func(s uint32) bool {
+		return s < n && g.state[s]&stateUsed != 0 && g.state[s]&stateChild == 0
+	}
+	g.scale = make([]float32, n)
+	for s := range n {
+		// A sweep that was under way starts over. Groups are rebuilt from their members.
+		g.state[s] &= stateUsed | stateLive | stateChild
+		st := g.state[s]
+		if st&stateUsed == 0 {
+			if st != 0 {
+				return errCorrupt
+			}
+			g.free = append(g.free, s)
 			continue
 		}
-		refs := make([]layerNeighborRef, 0, len(rec.neighbors))
-		for _, nk := range rec.neighbors {
-			nb := lay.nodes[nk]
-			if nb == nil {
-				return fmt.Errorf("hnsw: missing neighbor %d for %d in layer %d", nk, rec.key, layerIdx)
+		g.scale[s] = g.space.scale(g.vec(s))
+		if st&stateLive != 0 {
+			if _, dup := g.slots[g.keys[s]]; dup {
+				return errCorrupt
 			}
-			refs = append(refs, layerNeighborRef{key: nk, node: nb})
+			g.slots[g.keys[s]] = s
+		} else if st&stateChild != 0 {
+			return errCorrupt
 		}
-		slices.SortFunc(refs, func(a, b layerNeighborRef) int {
-			if a.key < b.key {
-				return -1
+		if st&stateChild == 0 {
+			g.nodes++
+			g.maxLevel = max(g.maxLevel, g.level(s))
+		}
+	}
+	if len(g.slots) == 0 || !isNode(g.entry) || g.level(g.entry) != g.maxLevel {
+		return errCorrupt
+	}
+	for s := range n {
+		if g.state[s]&stateUsed == 0 {
+			continue
+		}
+		if g.state[s]&stateChild != 0 {
+			p := g.parent[s]
+			if !isNode(p) {
+				return errCorrupt
 			}
-			if a.key > b.key {
-				return 1
+			g.join(s, scored{p, g.between(s, p)})
+			continue
+		}
+		for l := range g.level(s) + 1 {
+			if int(g.row(s, l)[0]) > g.maxLinks(l) {
+				return errCorrupt
 			}
-			return 0
-		})
-		ln.neighbors = refs
+			for _, x := range g.links(s, l) {
+				if x == s || !isNode(x) || g.level(x) < l {
+					return errCorrupt
+				}
+			}
+		}
+	}
+	for s := range n {
+		if isNode(s) && !g.linkable(s) {
+			g.dead++
+		}
 	}
 	return nil
 }

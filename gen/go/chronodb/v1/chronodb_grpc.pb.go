@@ -25,6 +25,7 @@ const (
 	ChronoDBService_GetEdge_FullMethodName               = "/chronodb.v1.ChronoDBService/GetEdge"
 	ChronoDBService_ListEdges_FullMethodName             = "/chronodb.v1.ChronoDBService/ListEdges"
 	ChronoDBService_CloseEdge_FullMethodName             = "/chronodb.v1.ChronoDBService/CloseEdge"
+	ChronoDBService_SupersedeEdge_FullMethodName         = "/chronodb.v1.ChronoDBService/SupersedeEdge"
 	ChronoDBService_GetHistory_FullMethodName            = "/chronodb.v1.ChronoDBService/GetHistory"
 	ChronoDBService_GetNeighbors_FullMethodName          = "/chronodb.v1.ChronoDBService/GetNeighbors"
 	ChronoDBService_CompareSnapshots_FullMethodName      = "/chronodb.v1.ChronoDBService/CompareSnapshots"
@@ -52,6 +53,8 @@ type ChronoDBServiceClient interface {
 	GetEdge(ctx context.Context, in *GetEdgeRequest, opts ...grpc.CallOption) (*GetEdgeResponse, error)
 	ListEdges(ctx context.Context, in *ListEdgesRequest, opts ...grpc.CallOption) (*ListEdgesResponse, error)
 	CloseEdge(ctx context.Context, in *CloseEdgeRequest, opts ...grpc.CallOption) (*CloseEdgeResponse, error)
+	// Closes an edge and opens its replacement in one atomic write.
+	SupersedeEdge(ctx context.Context, in *SupersedeEdgeRequest, opts ...grpc.CallOption) (*SupersedeEdgeResponse, error)
 	// Temporal & graph plane
 	GetHistory(ctx context.Context, in *GetHistoryRequest, opts ...grpc.CallOption) (*GetHistoryResponse, error)
 	GetNeighbors(ctx context.Context, in *GetNeighborsRequest, opts ...grpc.CallOption) (*GetNeighborsResponse, error)
@@ -137,6 +140,16 @@ func (c *chronoDBServiceClient) CloseEdge(ctx context.Context, in *CloseEdgeRequ
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CloseEdgeResponse)
 	err := c.cc.Invoke(ctx, ChronoDBService_CloseEdge_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *chronoDBServiceClient) SupersedeEdge(ctx context.Context, in *SupersedeEdgeRequest, opts ...grpc.CallOption) (*SupersedeEdgeResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SupersedeEdgeResponse)
+	err := c.cc.Invoke(ctx, ChronoDBService_SupersedeEdge_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -330,6 +343,8 @@ type ChronoDBServiceServer interface {
 	GetEdge(context.Context, *GetEdgeRequest) (*GetEdgeResponse, error)
 	ListEdges(context.Context, *ListEdgesRequest) (*ListEdgesResponse, error)
 	CloseEdge(context.Context, *CloseEdgeRequest) (*CloseEdgeResponse, error)
+	// Closes an edge and opens its replacement in one atomic write.
+	SupersedeEdge(context.Context, *SupersedeEdgeRequest) (*SupersedeEdgeResponse, error)
 	// Temporal & graph plane
 	GetHistory(context.Context, *GetHistoryRequest) (*GetHistoryResponse, error)
 	GetNeighbors(context.Context, *GetNeighborsRequest) (*GetNeighborsResponse, error)
@@ -375,6 +390,9 @@ func (UnimplementedChronoDBServiceServer) ListEdges(context.Context, *ListEdgesR
 }
 func (UnimplementedChronoDBServiceServer) CloseEdge(context.Context, *CloseEdgeRequest) (*CloseEdgeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CloseEdge not implemented")
+}
+func (UnimplementedChronoDBServiceServer) SupersedeEdge(context.Context, *SupersedeEdgeRequest) (*SupersedeEdgeResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SupersedeEdge not implemented")
 }
 func (UnimplementedChronoDBServiceServer) GetHistory(context.Context, *GetHistoryRequest) (*GetHistoryResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetHistory not implemented")
@@ -532,6 +550,24 @@ func _ChronoDBService_CloseEdge_Handler(srv interface{}, ctx context.Context, de
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ChronoDBServiceServer).CloseEdge(ctx, req.(*CloseEdgeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ChronoDBService_SupersedeEdge_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SupersedeEdgeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ChronoDBServiceServer).SupersedeEdge(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ChronoDBService_SupersedeEdge_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ChronoDBServiceServer).SupersedeEdge(ctx, req.(*SupersedeEdgeRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -786,6 +822,10 @@ var ChronoDBService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CloseEdge",
 			Handler:    _ChronoDBService_CloseEdge_Handler,
+		},
+		{
+			MethodName: "SupersedeEdge",
+			Handler:    _ChronoDBService_SupersedeEdge_Handler,
 		},
 		{
 			MethodName: "GetHistory",

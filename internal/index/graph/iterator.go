@@ -19,249 +19,169 @@ type EdgeIterator interface {
 // NoTemporalFilter is passed as validAt to skip ValidFrom/ValidTo checks (all edges in index).
 const NoTemporalFilter int64 = -1
 
-// temporalHit checks denormalized ValidFrom/ValidTo from the graph index value.
-func temporalHit(validAt, validFrom, validTo int64) bool {
-	if validAt == NoTemporalFilter {
-		return true
-	}
-	return core.ValidAt(validFrom, validTo, validAt)
-}
-
-// forwardIter iterates outgoing edges from a source node (g: prefix).
+// adjacencyIter yields the edges on one side of a node.
 //
-// Filtering strategy (eliminates unnecessary Edge blob loads):
-//  1. Relation — decoded from the key alone; mismatches are skipped with zero
-//     value reads.
-//  2. Temporal — decoded from the enriched 24-byte index value
-//     (EdgeID+ValidFrom+ValidTo); mismatches are skipped without touching e:.
-//  3. Only edges that pass both checks incur a full e: point-lookup + Unmarshal.
-type forwardIter struct {
+// Filtering strategy (eliminates unnecessary edge blob loads):
+//  1. Relation is decoded from the key alone.
+//  2. For current reads, validity is decoded from the 24-byte index value
+//     (EdgeID+ValidFrom+ValidTo). As-of reads skip this step, since the indexed window belongs
+//     to the current version.
+//  3. Only then is the edge loaded, at the requested version.
+type adjacencyIter struct {
 	store    *badger.Store
-	txn      *bg.Txn
-	it       *bg.Iterator
-	prefix   []byte
+	prefixes [][]byte // key families to scan, in order
+	reverse  bool
 	validAt  int64
+	asOf     int64  // transaction time; 0 = latest
 	relation uint16 // 0 = any relation
-	cur      *core.Edge
-	err      error
-	closed   bool
+
+	txn    *bg.Txn
+	it     *bg.Iterator
+	seen   map[uint64]struct{} // as-of only: an edge can appear in both families
+	cur    *core.Edge
+	err    error
+	closed bool
 }
 
 // NewForwardIterator creates an iterator over outgoing edges from source.
 // If relation is non-zero, only edges with that relation are yielded.
-// validAt selects bitemporal validity (ValidFrom/ValidTo).
+// validAt is Unix seconds; NoTemporalFilter yields edges regardless of validity.
 func NewForwardIterator(store *badger.Store, source uint64, validAt int64, relation uint16) EdgeIterator {
-	return &forwardIter{
-		store:    store,
-		prefix:   badger.GraphPrefixForSource(source),
-		validAt:  validAt,
-		relation: relation,
-	}
-}
-
-func (f *forwardIter) ensureTxn() error {
-	if f.txn != nil {
-		return nil
-	}
-	f.txn = f.store.DB().NewTransaction(false)
-	opts := bg.DefaultIteratorOptions
-	opts.Prefix = f.prefix
-	f.it = f.txn.NewIterator(opts)
-	f.it.Seek(f.prefix)
-	return nil
-}
-
-func (f *forwardIter) Next() bool {
-	if f.err != nil || f.closed {
-		return false
-	}
-	if err := f.ensureTxn(); err != nil {
-		f.err = err
-		return false
-	}
-	for f.it.ValidForPrefix(f.prefix) {
-		item := f.it.Item()
-		_, rel, _ := badger.DecodeGraphKey(item.Key())
-		f.it.Next()
-
-		// 1. Key-only relation filter — zero I/O for mismatches.
-		if f.relation != 0 && rel != f.relation {
-			continue
-		}
-
-		// 2. Read the enriched index value [EdgeID:8][ValidFrom:8][ValidTo:8].
-		var edgeID uint64
-		var vFrom, vTo int64
-		verr := item.Value(func(v []byte) error {
-			if len(v) < badger.GraphValueSize {
-				return errors.New("graph: short index value")
-			}
-			edgeID, vFrom, vTo = badger.DecodeGraphValue(v)
-			return nil
-		})
-		if verr != nil {
-			f.err = verr
-			continue
-		}
-
-		// 3. Value-level temporal filter — skip before touching e: blob.
-		if !temporalHit(f.validAt, vFrom, vTo) {
-			continue
-		}
-
-		// 4. Load full edge only when both relation and temporal pass.
-		edgeItem, err := f.txn.Get(badger.EncodeEdgeKey(edgeID))
-		if err != nil {
-			if errors.Is(err, bg.ErrKeyNotFound) {
-				continue
-			}
-			f.err = err
-			return false
-		}
-		var e *core.Edge
-		err = edgeItem.Value(func(val []byte) error {
-			var uerr error
-			e, uerr = core.Unmarshal(val)
-			return uerr
-		})
-		if err != nil {
-			f.err = err
-			return false
-		}
-		f.cur = e
-		return true
-	}
-	return false
-}
-
-func (f *forwardIter) Edge() *core.Edge { return f.cur }
-
-func (f *forwardIter) Err() error { return f.err }
-
-func (f *forwardIter) Close() error {
-	if f.closed {
-		return nil
-	}
-	f.closed = true
-	if f.it != nil {
-		f.it.Close()
-	}
-	if f.txn != nil {
-		f.txn.Discard()
-	}
-	return nil
-}
-
-// reverseIter iterates incoming edges to a target node (r: prefix).
-// Same lazy filtering strategy as forwardIter (relation from key, temporal from value).
-type reverseIter struct {
-	store    *badger.Store
-	txn      *bg.Txn
-	it       *bg.Iterator
-	prefix   []byte
-	validAt  int64
-	relation uint16
-	cur      *core.Edge
-	err      error
-	closed   bool
+	return newAdjacencyIter(store, source, false, validAt, 0, relation)
 }
 
 // NewReverseIterator creates an iterator over incoming edges to target.
 func NewReverseIterator(store *badger.Store, target uint64, validAt int64, relation uint16) EdgeIterator {
-	return &reverseIter{
-		store:    store,
-		prefix:   badger.ReverseGraphPrefixForTarget(target),
-		validAt:  validAt,
-		relation: relation,
-	}
+	return newAdjacencyIter(store, target, true, validAt, 0, relation)
 }
 
-func (r *reverseIter) ensureTxn() error {
-	if r.txn != nil {
-		return nil
+func newAdjacencyIter(store *badger.Store, node uint64, reverse bool, validAt, asOf int64, relation uint16) EdgeIterator {
+	a := &adjacencyIter{store: store, reverse: reverse, validAt: validAt, asOf: asOf, relation: relation}
+	current, past := badger.PrefixGraph, badger.PrefixPastGraph
+	if reverse {
+		current, past = badger.PrefixReverseGraph, badger.PrefixPastReverseGraph
 	}
-	r.txn = r.store.DB().NewTransaction(false)
-	opts := bg.DefaultIteratorOptions
-	opts.Prefix = r.prefix
-	r.it = r.txn.NewIterator(opts)
-	r.it.Seek(r.prefix)
-	return nil
+	a.prefixes = [][]byte{badger.AdjacencyPrefix(current, node)}
+	if asOf != 0 {
+		a.prefixes = append(a.prefixes, badger.AdjacencyPrefix(past, node))
+		a.seen = make(map[uint64]struct{})
+	}
+	return a
 }
 
-func (r *reverseIter) Next() bool {
-	if r.err != nil || r.closed {
-		return false
-	}
-	if err := r.ensureTxn(); err != nil {
-		r.err = err
-		return false
-	}
-	for r.it.ValidForPrefix(r.prefix) {
-		item := r.it.Item()
-		_, rel, _ := badger.DecodeReverseGraphKey(item.Key())
-		r.it.Next()
-
-		if r.relation != 0 && rel != r.relation {
-			continue
-		}
-
-		var edgeID uint64
-		var vFrom, vTo int64
-		verr := item.Value(func(v []byte) error {
-			if len(v) < badger.GraphValueSize {
-				return errors.New("graph: short index value")
+// seek positions the iterator on an unread key, moving to the next family when one runs out.
+func (a *adjacencyIter) seek() bool {
+	for len(a.prefixes) > 0 {
+		prefix := a.prefixes[0]
+		if a.it == nil {
+			if a.txn == nil {
+				a.txn = a.store.DB().NewTransaction(false)
 			}
-			edgeID, vFrom, vTo = badger.DecodeGraphValue(v)
-			return nil
-		})
-		if verr != nil {
-			r.err = verr
-			r.it.Next()
-			continue
+			opts := bg.DefaultIteratorOptions
+			opts.Prefix = prefix
+			a.it = a.txn.NewIterator(opts)
+			a.it.Seek(prefix)
 		}
-
-		if !temporalHit(r.validAt, vFrom, vTo) {
-			continue
+		if a.it.ValidForPrefix(prefix) {
+			return true
 		}
-
-		edgeItem, err := r.txn.Get(badger.EncodeEdgeKey(edgeID))
-		if err != nil {
-			if errors.Is(err, bg.ErrKeyNotFound) {
-				continue
-			}
-			r.err = err
-			return false
-		}
-		var e *core.Edge
-		err = edgeItem.Value(func(val []byte) error {
-			var uerr error
-			e, uerr = core.Unmarshal(val)
-			return uerr
-		})
-		if err != nil {
-			r.err = err
-			return false
-		}
-		r.cur = e
-		return true
+		a.it.Close()
+		a.it = nil
+		a.prefixes = a.prefixes[1:]
 	}
 	return false
 }
 
-func (r *reverseIter) Edge() *core.Edge { return r.cur }
+func (a *adjacencyIter) Next() bool {
+	if a.err != nil || a.closed {
+		return false
+	}
+	for a.seek() {
+		// Badger reuses items, so finish with this one before advancing.
+		e, err := a.load(a.it.Item())
+		if err != nil {
+			a.err = err
+			return false
+		}
+		a.it.Next()
+		if e != nil {
+			a.cur = e
+			return true
+		}
+	}
+	return false
+}
 
-func (r *reverseIter) Err() error { return r.err }
+// load returns the edge behind one index entry, or nil if it does not match.
+func (a *adjacencyIter) load(item *bg.Item) (*core.Edge, error) {
+	near, rel, far := badger.DecodeGraphKey(item.Key()) // r: keys share the layout
+	if a.relation != 0 && rel != a.relation {
+		return nil, nil
+	}
+	if a.asOf != 0 {
+		return a.loadAsOf(badger.DecodeGraphEdgeID(item.Key()), near, rel, far)
+	}
+	var id uint64
+	var from, to int64
+	if err := item.Value(func(v []byte) error {
+		if len(v) < badger.GraphValueSize {
+			return errors.New("graph: short index value")
+		}
+		id, from, to = badger.DecodeGraphValue(v)
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if a.validAt != NoTemporalFilter && !core.ValidAt(from, to, a.validAt) {
+		return nil, nil
+	}
+	e, err := badger.EdgeInTxn(a.txn, id)
+	if errors.Is(err, badger.ErrEdgeNotFound) {
+		return nil, nil
+	}
+	return e, err
+}
 
-func (r *reverseIter) Close() error {
-	if r.closed {
+func (a *adjacencyIter) loadAsOf(id, near uint64, rel uint16, far uint64) (*core.Edge, error) {
+	if _, ok := a.seen[id]; ok {
+		return nil, nil
+	}
+	e, err := badger.EdgeAsOfInTxn(a.txn, id, a.asOf)
+	if errors.Is(err, badger.ErrEdgeNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	// The entry may describe another version's endpoints.
+	source, target := near, far
+	if a.reverse {
+		source, target = far, near
+	}
+	if e.Source != source || e.Target != target || e.Relation != rel {
+		return nil, nil
+	}
+	if a.validAt != NoTemporalFilter && !e.IsValidAt(a.validAt) {
+		return nil, nil
+	}
+	a.seen[id] = struct{}{}
+	return e, nil
+}
+
+func (a *adjacencyIter) Edge() *core.Edge { return a.cur }
+
+func (a *adjacencyIter) Err() error { return a.err }
+
+func (a *adjacencyIter) Close() error {
+	if a.closed {
 		return nil
 	}
-	r.closed = true
-	if r.it != nil {
-		r.it.Close()
+	a.closed = true
+	if a.it != nil {
+		a.it.Close()
 	}
-	if r.txn != nil {
-		r.txn.Discard()
+	if a.txn != nil {
+		a.txn.Discard()
 	}
 	return nil
 }

@@ -45,8 +45,7 @@ func TestInternKeyAndTagIDForKeyValue(t *testing.T) {
 func TestBitmapAddFilterRemove(t *testing.T) {
 	s := testStore(t)
 	r := NewRegistry(s)
-	b := NewBitmapIndex(r, s)
-	t.Cleanup(func() { b.Close() })
+	b := NewBitmapIndex(r)
 
 	kid, _ := r.InternKey("k")
 	tPremium, _ := r.InternTag("k", "premium")
@@ -65,13 +64,13 @@ func TestBitmapAddFilterRemove(t *testing.T) {
 	if err := s.PutEdge(e3); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.AddEdge(e1); err != nil {
+	if err := b.Apply(e1, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.AddEdge(e2); err != nil {
+	if err := b.Apply(e2, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.AddEdge(e3); err != nil {
+	if err := b.Apply(e3, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -83,9 +82,7 @@ func TestBitmapAddFilterRemove(t *testing.T) {
 		t.Fatalf("premium count: want 2, got %d", bm.GetCardinality())
 	}
 
-	if err := b.RemoveEdge(e1); err != nil {
-		t.Fatal(err)
-	}
+	b.Remove(e1)
 	bm2, err := b.Filter(map[uint32]string{kid: "premium"})
 	if err != nil {
 		t.Fatal(err)

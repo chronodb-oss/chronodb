@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # tier: nightly
 # SIFT1M recall@10 must meet SIFT_RECALL_AT_10_MIN at the checked ef_search.
-# Float32 SIFT hits ≥0.95 by ef_search=128 (not at 64); override with CHRONODB_SIFT_EF_SEARCH.
-# Set CHRONODB_SIFT_RESULTS to a prior results.json to skip a multi-hour rebuild.
+# Checked at ef_search=128; override with CHRONODB_SIFT_EF_SEARCH.
+# Set CHRONODB_SIFT_RESULTS to a prior results.json to skip the rebuild (about 20 minutes).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck disable=SC1091
@@ -35,7 +35,7 @@ if [[ -z "$OUT" ]]; then
   echo "running SIFT1M float bench (ef_construction=$EF_C) → $OUT"
   if ! (cd "$REPO_ROOT" && go run ./bench/sift \
       -data "$DATA" \
-      -float true \
+      -float \
       -ef-construction "$EF_C" \
       -workdir "$WORK" \
       -keep-workdir \

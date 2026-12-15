@@ -7,12 +7,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"io"
 	"math"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +18,7 @@ import (
 	chronodbv1 "github.com/chronodb-oss/chronodb/gen/go/chronodb/v1"
 	"github.com/chronodb-oss/chronodb/internal/core"
 	"github.com/chronodb-oss/chronodb/internal/engine"
+	"github.com/chronodb-oss/chronodb/internal/index"
 	"github.com/chronodb-oss/chronodb/internal/index/vector"
 	"github.com/chronodb-oss/chronodb/internal/index/vector/hnsw"
 	"github.com/chronodb-oss/chronodb/internal/storage/badger"
@@ -98,7 +97,6 @@ func (s *Service) sessionForToken(tok string) (sessionState, bool) {
 func (s *Service) Ingest(stream chronodbv1.ChronoDBService_IngestServer) error {
 	wantDims := s.db.Indexer().Vectors().ExpectedDims()
 	now := time.Now().Unix()
-	commitT := core.NowCommitTime()
 	edges := make([]*core.Edge, 0, 1024)
 	ids := make([]uint64, 0, 1024)
 	var buffered int
@@ -141,7 +139,6 @@ func (s *Service) Ingest(stream chronodbv1.ChronoDBService_IngestServer) error {
 			if validTo == 0 {
 				validTo = core.CurrentValidTo
 			}
-			vec := append([]float32(nil), in.Vector...)
 			fromNode := in.GetFromNode()
 			if fromNode == 0 {
 				fromNode = id
@@ -150,31 +147,16 @@ func (s *Service) Ingest(stream chronodbv1.ChronoDBService_IngestServer) error {
 			if toNode == 0 {
 				toNode = id
 			}
-			rel := uint16(0)
-			if r := in.GetRelation(); r != "" {
-				if n, err := strconv.ParseUint(r, 10, 16); err == nil {
-					rel = uint16(n)
-				} else {
-					h := fnv.New32a()
-					h.Write([]byte(r))
-					rel = uint16(h.Sum32())
-				}
-			}
 			e := &core.Edge{
 				ID:        id,
 				Source:    fromNode,
 				Target:    toNode,
-				Relation:  rel,
-				CommitT:   commitT,
+				Relation:  relationID(in.GetRelation()),
 				ValidFrom: validFrom,
 				ValidTo:   validTo,
 				Payload:   append([]byte(nil), in.Payload...),
 			}
-			if s.db.Indexer().Vectors().FloatGraph() != nil {
-				e.VectorFloat = vec
-			} else {
-				e.Vector = vector.QuantizeSQ8(vec)
-			}
+			s.setVector(e, in.Vector)
 			edges = append(edges, e)
 			ids = append(ids, id)
 			buffered += edgeBytes
@@ -189,6 +171,15 @@ func (s *Service) Ingest(stream chronodbv1.ChronoDBService_IngestServer) error {
 	return stream.SendAndClose(&chronodbv1.IngestResponse{Ids: ids})
 }
 
+// setVector stores vec on e in the form the vector index uses.
+func (s *Service) setVector(e *core.Edge, vec []float32) {
+	if s.db.Indexer().Vectors().FloatGraph() != nil {
+		e.VectorFloat = append([]float32(nil), vec...)
+	} else {
+		e.Vector = vector.QuantizeSQ8(vec)
+	}
+}
+
 // MaxSearchK caps k-NN result size to bound memory (HNSW buffers scale with k).
 const MaxSearchK = 10_000
 
@@ -196,6 +187,9 @@ func (s *Service) Search(ctx context.Context, req *chronodbv1.SearchRequest) (*c
 	_ = ctx
 	if req == nil {
 		return &chronodbv1.SearchResponse{}, nil
+	}
+	if req.AsOf < 0 {
+		return nil, status.Error(codes.InvalidArgument, "as_of must not be negative")
 	}
 	if len(req.QueryVector) == 0 {
 		return nil, status.Error(codes.InvalidArgument, "query_vector must not be empty")
@@ -214,7 +208,11 @@ func (s *Service) Search(ctx context.Context, req *chronodbv1.SearchRequest) (*c
 	res, err := s.db.Executor().ExecuteSearch(req.QueryVector, engine.QueryOptions{
 		K:       int(req.K),
 		ValidAt: validAt,
+		AsOf:    req.GetAsOf(),
 	})
+	if errors.Is(err, index.ErrFutureAsOf) {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -241,6 +239,16 @@ func (s *Service) Delete(ctx context.Context, req *chronodbv1.DeleteRequest) (*c
 
 	var deleted uint32
 	for _, id := range req.Ids {
+		if req.GetKeepHistory() {
+			ok, err := s.db.Indexer().RetractEdge(id)
+			if err != nil {
+				return nil, status.Errorf(codes.Internal, "retract edge %d: %v", id, err)
+			}
+			if ok {
+				deleted++ // the ID stays taken: its history is still readable
+			}
+			continue
+		}
 		ok, err := s.db.Executor().DeleteEdge(id)
 		if err != nil {
 			return nil, status.Errorf(codes.Internal, "delete edge %d: %v", id, err)
@@ -258,12 +266,12 @@ func (s *Service) GetEdge(ctx context.Context, req *chronodbv1.GetEdgeRequest) (
 	if req == nil || req.Id == 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
-	e, err := s.db.Store().GetEdge(req.Id)
+	if req.AsOf < 0 {
+		return nil, status.Error(codes.InvalidArgument, "as_of must not be negative")
+	}
+	e, err := s.db.Executor().GetEdge(req.Id, req.AsOf)
 	if err != nil {
-		if errors.Is(err, badger.ErrEdgeNotFound) {
-			return nil, status.Error(codes.NotFound, "edge not found")
-		}
-		return nil, status.Errorf(codes.Internal, "get edge: %v", err)
+		return nil, edgeError("get edge", err)
 	}
 	if req.ValidAt > 0 && !e.IsValidAt(req.ValidAt) {
 		return nil, status.Error(codes.NotFound, "edge not valid at requested timestamp")
@@ -290,7 +298,10 @@ func (s *Service) ListEdges(ctx context.Context, req *chronodbv1.ListEdgesReques
 	}
 	validAt := req.GetValidAt()
 	var matchedOffset uint64
-	err := s.db.Store().StreamEdgesByPrefix(badger.PrefixEdge, 0, func(e *core.Edge) error {
+	if req.GetAsOf() < 0 {
+		return nil, status.Error(codes.InvalidArgument, "as_of must not be negative")
+	}
+	err := s.db.Executor().StreamEdges(req.GetAsOf(), func(e *core.Edge) error {
 		if validAt > 0 && !e.IsValidAt(validAt) {
 			return nil
 		}
@@ -306,7 +317,7 @@ func (s *Service) ListEdges(ctx context.Context, req *chronodbv1.ListEdgesReques
 		return nil
 	})
 	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, status.Errorf(codes.Internal, "list edges: %v", err)
+		return nil, edgeError("list edges", err)
 	}
 	return &chronodbv1.ListEdgesResponse{
 		Edges:      out,
@@ -319,26 +330,81 @@ func (s *Service) CloseEdge(ctx context.Context, req *chronodbv1.CloseEdgeReques
 	if req == nil || req.Id == 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
-	e, err := s.db.Store().GetEdge(req.Id)
-	if err != nil {
-		if errors.Is(err, badger.ErrEdgeNotFound) {
-			return nil, status.Error(codes.NotFound, "edge not found")
-		}
-		return nil, status.Errorf(codes.Internal, "get edge: %v", err)
-	}
 	validTo := req.GetValidTo()
 	if validTo == 0 {
 		validTo = time.Now().Unix()
 	}
-	if validTo <= e.ValidFrom {
-		return nil, status.Error(codes.InvalidArgument, "valid_to must be greater than valid_from")
-	}
-	e.ValidTo = validTo
-	e.CommitT = core.NowCommitTime()
-	if err := s.db.Indexer().CloseEdge(e); err != nil {
-		return nil, status.Errorf(codes.Internal, "close edge: %v", err)
+	if err := s.db.Indexer().CloseEdge(req.Id, validTo); err != nil {
+		return nil, edgeError("close edge", err)
 	}
 	return &chronodbv1.CloseEdgeResponse{Closed: true}, nil
+}
+
+// SupersedeEdge closes an edge and opens its replacement in one atomic write.
+func (s *Service) SupersedeEdge(ctx context.Context, req *chronodbv1.SupersedeEdgeRequest) (*chronodbv1.SupersedeEdgeResponse, error) {
+	_ = ctx
+	if req.GetId() == 0 {
+		return nil, status.Error(codes.InvalidArgument, "id is required")
+	}
+	in := req.GetSuccessor()
+	if len(in.GetVector()) == 0 {
+		return nil, status.Error(codes.InvalidArgument, "successor vector must not be empty")
+	}
+	if in.Id != 0 || in.ValidFrom != 0 {
+		return nil, status.Error(codes.InvalidArgument, "successor id and valid_from are assigned by the server")
+	}
+	if want := s.db.Indexer().Vectors().ExpectedDims(); want > 0 && len(in.Vector) != want {
+		return nil, status.Errorf(codes.InvalidArgument, "successor vector dimension mismatch: got=%d want=%d", len(in.Vector), want)
+	}
+	at := req.GetAt()
+	if at == 0 {
+		at = time.Now().Unix()
+	}
+	id := s.db.NextEdgeID()
+	if id == 0 {
+		return nil, status.Error(codes.ResourceExhausted, "edge id space exhausted")
+	}
+	next, err := s.db.Indexer().Supersede(req.Id, at, func(old *core.Edge) *core.Edge {
+		e := &core.Edge{
+			ID:       id,
+			Source:   old.Source,
+			Target:   old.Target,
+			Relation: old.Relation,
+			AttrIDs:  old.AttrIDs,
+			ValidTo:  in.ValidTo,
+			Payload:  append([]byte(nil), in.Payload...),
+		}
+		if in.FromNode != 0 {
+			e.Source = in.FromNode
+		}
+		if in.ToNode != 0 {
+			e.Target = in.ToNode
+		}
+		if in.Relation != "" {
+			e.Relation = relationID(in.Relation)
+		}
+		s.setVector(e, in.Vector)
+		return e
+	})
+	if next == nil {
+		s.db.ReleaseEdgeID(id) // nothing was stored
+	}
+	if err != nil {
+		return nil, edgeError("supersede edge", err)
+	}
+	return &chronodbv1.SupersedeEdgeResponse{Id: next.ID, CommitT: next.CommitT}, nil
+}
+
+// edgeError maps an engine error to the gRPC status a client can act on.
+func edgeError(op string, err error) error {
+	switch {
+	case errors.Is(err, badger.ErrEdgeNotFound):
+		return status.Error(codes.NotFound, "edge not found")
+	case errors.Is(err, index.ErrInvalidInterval), errors.Is(err, index.ErrFutureAsOf):
+		return status.Error(codes.InvalidArgument, err.Error())
+	default:
+		return status.Errorf(codes.Internal, "%s: %v", op, err)
+	}
 }
 
 func (s *Service) Health(ctx context.Context, req *chronodbv1.HealthRequest) (*chronodbv1.HealthResponse, error) {
@@ -541,23 +607,16 @@ func (s *Service) GetHistory(ctx context.Context, req *chronodbv1.GetHistoryRequ
 	if req == nil || req.Id == 0 {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
-	edge, err := s.db.Store().GetEdge(req.Id)
+	versions, err := s.db.Store().History(req.Id)
 	if err != nil {
-		if errors.Is(err, badger.ErrEdgeNotFound) {
-			return nil, status.Error(codes.NotFound, "edge not found")
-		}
-		return nil, err
+		return nil, edgeError("get history", err)
 	}
-	commits, err := s.db.Store().ListCommitTimesForEdgeID(req.Id)
-	if err != nil {
-		return nil, status.Errorf(codes.Internal, "list commits: %v", err)
+	out := make([]*chronodbv1.Edge, len(versions))
+	for i, v := range versions {
+		out[i] = coreEdgeToProto(v.Edge)
+		out[i].SupersededT = v.SupersededT
 	}
-	// This storage engine keeps only the latest edge blob at e:<id>. When there are
-	// multiple commit timestamps, historical payloads are not reconstructible.
-	if len(commits) > 1 {
-		return nil, status.Error(codes.FailedPrecondition, "historical versions are not reconstructible from current storage format")
-	}
-	return &chronodbv1.GetHistoryResponse{Versions: []*chronodbv1.Edge{coreEdgeToProto(edge)}}, nil
+	return &chronodbv1.GetHistoryResponse{Versions: out}, nil
 }
 
 func (s *Service) GetNeighbors(ctx context.Context, req *chronodbv1.GetNeighborsRequest) (*chronodbv1.GetNeighborsResponse, error) {
@@ -713,11 +772,10 @@ func (s *Service) RestoreSnapshot(req *chronodbv1.RestoreSnapshotRequest, stream
 		return status.Errorf(codes.Internal, "open snapshot: %v", err)
 	}
 	defer func() { _ = f.Close() }() // read-only
-	if _, err := s.db.Indexer().Vectors().ImportSnapshot(f); err != nil {
-		return status.Errorf(codes.Internal, "import snapshot: %v", err)
-	}
-	if err := s.db.ReconcileVectors(); err != nil {
-		return status.Errorf(codes.Internal, "reconcile after restore: %v", err)
+	if err := s.db.RestoreVectorSnapshot(f); errors.Is(err, hnsw.ErrSnapshotFormat) {
+		return status.Errorf(codes.InvalidArgument, "restore snapshot: %v", err)
+	} else if err != nil {
+		return status.Errorf(codes.Internal, "restore snapshot: %v", err)
 	}
 	return stream.Send(&chronodbv1.RestoreProgress{
 		Status:      "completed",

@@ -38,6 +38,9 @@ func main() {
 	useFloat := flag.Bool("float", false, "index raw float32 vectors with L2 (no SQ8); larger on disk, comparable to SIFT float ground truth")
 	efConstruction := flag.Int("ef-construction", 64, "HNSW efConstruction (insert beam width); higher improves recall but slows ingestion")
 	flag.Parse()
+	if flag.NArg() > 0 {
+		log.Fatalf("unexpected argument %q: flags after it would be ignored (booleans are -float or -float=true)", flag.Arg(0))
+	}
 
 	basePath := filepath.Join(*dataDir, "sift_base.fvecs")
 	queryPath := filepath.Join(*dataDir, "sift_query.fvecs")

@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/chronodb-oss/chronodb/internal/core"
 	"github.com/chronodb-oss/chronodb/internal/index"
@@ -18,8 +20,11 @@ const MaxSearchK = 10_000
 
 // QueryOptions configures fused vector (+ optional attribute + temporal + graph) retrieval.
 type QueryOptions struct {
-	K           int
-	ValidAt     int64 // vector.NoTemporalFilter (-1) skips temporal checks
+	K       int
+	ValidAt int64 // vector.NoTemporalFilter (-1) skips temporal checks
+	// AsOf answers as the database knew things at this transaction time (Unix nanoseconds).
+	// 0 means the latest state; future times fail with index.ErrFutureAsOf.
+	AsOf        int64
 	Attributes  map[uint32]string
 	ExpandGraph bool
 	GraphDepth  int // when ExpandGraph: clamped to [1, MaxGraphExpandDepth]; 0 means 1
@@ -47,7 +52,7 @@ func NewExecutor(idx *index.CompositeIndexer) *Executor {
 	return &Executor{idx: idx}
 }
 
-// AddEdge persists and indexes an edge (bitmap + graph + vector).
+// AddEdge persists and indexes an edge (bitmap + graph + vector), stamping its CommitT.
 func (e *Executor) AddEdge(edge *core.Edge) error {
 	return e.idx.AddEdge(edge)
 }
@@ -57,9 +62,32 @@ func (e *Executor) IngestBatch(edges []*core.Edge) error {
 	return e.idx.IngestBatch(edges)
 }
 
-// DeleteEdge removes one edge from storage and all indexes.
+// DeleteEdge erases one edge and its history from storage and all indexes.
 func (e *Executor) DeleteEdge(id uint64) (bool, error) {
 	return e.idx.DeleteEdge(id)
+}
+
+// GetEdge returns an edge as of transaction time asOf (0 means the latest version).
+func (e *Executor) GetEdge(id uint64, asOf int64) (*core.Edge, error) {
+	if asOf == 0 {
+		return e.idx.Store().GetEdge(id)
+	}
+	if err := e.idx.Settle(asOf); err != nil {
+		return nil, err
+	}
+	return e.idx.Store().GetEdgeAsOf(id, asOf)
+}
+
+// StreamEdges calls fn with every edge as of transaction time asOf (0 means the latest state),
+// in ID order.
+func (e *Executor) StreamEdges(asOf int64, fn func(*core.Edge) error) error {
+	if asOf == 0 {
+		return e.idx.Store().StreamEdgesByPrefix(badger.PrefixEdge, 0, fn)
+	}
+	if err := e.idx.Settle(asOf); err != nil {
+		return err
+	}
+	return e.idx.Store().StreamEdgesAsOf(asOf, fn)
 }
 
 // ExecuteSearch runs vector search (with optional attribute bitmap + temporal filters),
@@ -74,21 +102,30 @@ func (e *Executor) ExecuteSearch(queryVec []float32, opts QueryOptions) (*QueryR
 	}
 	validAt := opts.ValidAt
 
-	vs, err := e.idx.VectorSearch(queryVec, k, validAt, opts.Attributes)
+	if opts.AsOf != 0 {
+		if err := e.idx.Settle(opts.AsOf); err != nil {
+			return nil, err
+		}
+	}
+
+	vs, err := e.idx.VectorSearchAsOf(queryVec, k, validAt, opts.AsOf, opts.Attributes)
 	if err != nil {
 		return nil, err
 	}
+	tags, _ := e.idx.Bitmaps().TagIDs(opts.Attributes)
 
-	store := e.idx.Store()
 	hits := make([]*HitEdge, 0, len(vs))
 	for _, r := range vs {
-		ed, err := store.GetEdge(r.ID)
+		ed, err := e.GetEdge(r.ID, opts.AsOf)
+		if errors.Is(err, badger.ErrEdgeNotFound) {
+			continue // deleted since the index was searched
+		}
 		if err != nil {
-			// Stale vector index: edge removed from Badger but ID still in HNSW — skip hit.
-			if err == badger.ErrEdgeNotFound {
-				continue
-			}
 			return nil, err
+		}
+		// The edge may also have been closed or re-tagged since.
+		if (validAt != vector.NoTemporalFilter && !ed.IsValidAt(validAt)) || !hasTags(ed, tags) {
+			continue
 		}
 		hits = append(hits, &HitEdge{Edge: ed, Distance: r.Distance})
 	}
@@ -110,7 +147,7 @@ func (e *Executor) ExecuteSearch(queryVec []float32, opts QueryOptions) (*QueryR
 		bfsValid = graph.NoTemporalFilter
 	}
 
-	ge := e.idx.Graph()
+	ge := e.idx.Graph().AsOf(opts.AsOf)
 	seen := make(map[uint64]struct{})
 	var expanded []*core.Edge
 
@@ -134,4 +171,13 @@ func (e *Executor) ExecuteSearch(queryVec []float32, opts QueryOptions) (*QueryR
 	}
 	out.Expanded = expanded
 	return out, nil
+}
+
+func hasTags(e *core.Edge, tags []uint32) bool {
+	for _, t := range tags {
+		if !slices.Contains(e.AttrIDs, t) {
+			return false
+		}
+	}
+	return true
 }

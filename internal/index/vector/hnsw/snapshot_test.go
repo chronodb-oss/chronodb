@@ -2,68 +2,97 @@ package hnsw
 
 import (
 	"bytes"
+	"encoding/binary"
+	"errors"
+	"hash/crc32"
 	"math/rand"
 	"testing"
 )
 
-func TestSnapshotRoundTripSearch(t *testing.T) {
-	rng := rand.New(rand.NewSource(17))
-	g := NewGraph()
-	g.Rng = rng
-	const dim = 16
-	q := randVec(rng, dim)
-	for id := uint64(1); id <= 200; id++ {
-		g.Add(MakeNode(id, randVec(rng, dim)))
-	}
-	g.Add(MakeNode(501, append([]int8(nil), q...)))
-
+func snapshotOf[T Elem](t *testing.T, g *Index[T]) []byte {
+	t.Helper()
 	var buf bytes.Buffer
-	if err := g.ExportSnapshot(&buf, 42); err != nil {
+	if err := g.WriteSnapshot(&buf); err != nil {
 		t.Fatal(err)
 	}
-	g2, hdr, err := ImportSnapshot(&buf)
-	if err != nil {
-		t.Fatal(err)
+	return buf.Bytes()
+}
+
+func TestSnapshotEmpty(t *testing.T) {
+	g, fg, err := ReadSnapshot(bytes.NewReader(snapshotOf(t, NewGraph())))
+	if err != nil || g == nil || fg != nil || g.Len() != 0 {
+		t.Fatalf("got %v, %v, %v", g, fg, err)
 	}
-	if hdr.LastCommitT != 42 {
-		t.Fatalf("LastCommitT: %d", hdr.LastCommitT)
+	g.Add(MakeNode(1, []int8{1, 2}))
+	if g.Len() != 1 {
+		t.Fatal("an imported empty index must accept vectors")
 	}
-	a := g.SearchWithDistance(q, 5)
-	b := g2.SearchWithDistance(q, 5)
-	if len(a) != len(b) {
-		t.Fatalf("len %d vs %d", len(a), len(b))
-	}
-	for i := range a {
-		if a[i].Key != b[i].Key || a[i].Distance != b[i].Distance {
-			t.Fatalf("mismatch at %d: %+v vs %+v", i, a[i], b[i])
+}
+
+func TestSnapshotRejectsOtherFormats(t *testing.T) {
+	for _, data := range []string{"", "CH", "CHv2 older int8 graph", "CHvf older float graph"} {
+		if _, _, err := ReadSnapshot(bytes.NewReader([]byte(data))); !errors.Is(err, ErrSnapshotFormat) {
+			t.Errorf("%q: err = %v", data, err)
 		}
 	}
 }
 
-func TestSnapshotEmpty(t *testing.T) {
+// churned returns a small index that has groups, dead nodes, and free slots.
+func churned(r *rand.Rand) *Graph {
 	g := NewGraph()
-	var buf bytes.Buffer
-	if err := g.ExportSnapshot(&buf, 0); err != nil {
-		t.Fatal(err)
+	g.Rng, g.M, g.EfConstruction = r, 4, 20
+	for key := range uint64(400) {
+		g.Add(MakeNode(key, clustered[int8](r, 4)))
 	}
-	g2, _, err := ImportSnapshot(&buf)
-	if err != nil {
-		t.Fatal(err)
+	for key := range uint64(150) {
+		g.Delete(key)
 	}
-	if g2.Len() != 0 {
-		t.Fatal("expected empty")
+	return g
+}
+
+func TestSnapshotDetectsDamage(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	data := snapshotOf(t, churned(r))
+	for range 300 {
+		bad := bytes.Clone(data)
+		bad[r.Intn(len(bad))] ^= byte(1 + r.Intn(255))
+		if _, _, err := ReadSnapshot(bytes.NewReader(bad)); err == nil {
+			t.Fatal("a changed byte went unnoticed")
+		}
+		if _, _, err := ReadSnapshot(bytes.NewReader(data[:r.Intn(len(data))])); err == nil {
+			t.Fatal("a truncated snapshot went unnoticed")
+		}
 	}
 }
 
-func TestSnapshotHeaderCRCCorrupt(t *testing.T) {
-	g := NewGraph()
-	g.Add(MakeNode(1, []int8{1, 2, 3}))
-	var buf bytes.Buffer
-	_ = g.ExportSnapshot(&buf, 0)
-	b := buf.Bytes()
-	b[10] ^= 0xff
-	_, _, err := ImportSnapshot(bytes.NewReader(b))
-	if err == nil {
-		t.Fatal("expected error")
+// A snapshot can be uploaded over gRPC, so one with valid checksums may still hold nonsense.
+func TestSnapshotWithValidChecksumsCannotPanic(t *testing.T) {
+	r := rand.New(rand.NewSource(2))
+	const header = 24
+	if n := binary.Size(snapshotHeader{}); n != header {
+		t.Fatalf("header is %d bytes", n)
+	}
+	accepted := 0
+	for seed := range int64(6) {
+		data := snapshotOf(t, churned(rand.New(rand.NewSource(seed))))
+		for range 200 {
+			bad := bytes.Clone(data)
+			at := r.Intn(len(bad) - 4)
+			bad[at] ^= byte(1 + r.Intn(255))
+			binary.LittleEndian.PutUint32(bad[header:], crc32.ChecksumIEEE(bad[:header]))
+			binary.LittleEndian.PutUint32(bad[len(bad)-4:], crc32.ChecksumIEEE(bad[header+4:len(bad)-4]))
+			g, _, err := ReadSnapshot(bytes.NewReader(bad))
+			if err != nil || g == nil {
+				continue
+			}
+			accepted++
+			g.walk(make([]int8, g.Dims()), 5, nil, 1<<30)
+			for key := range uint64(400) {
+				g.Delete(key)
+			}
+		}
+	}
+	if accepted == 0 {
+		t.Fatal("no damaged snapshot was accepted, so the test shows nothing")
 	}
 }
