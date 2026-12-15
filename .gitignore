@@ -1,0 +1,9 @@
+.DS_Store
+scripts/*
+bench/sift/results.json
+datasets/*
+tmp/*
+chronodb-data/*
+*.pyc
+examples/**/.venv/
+examples/**/__pycache__/

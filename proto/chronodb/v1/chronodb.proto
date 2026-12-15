@@ -1,0 +1,280 @@
+syntax = "proto3";
+
+package chronodb.v1;
+
+option go_package = "github.com/chronodb-oss/chronodb/gen/go/chronodb/v1;chronodbv1";
+
+service ChronoDBService {
+  // Data plane
+  rpc Ingest(stream IngestRequest) returns (IngestResponse);
+  rpc Search(SearchRequest) returns (SearchResponse);
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+  rpc GetEdge(GetEdgeRequest) returns (GetEdgeResponse);
+  rpc ListEdges(ListEdgesRequest) returns (ListEdgesResponse);
+  rpc CloseEdge(CloseEdgeRequest) returns (CloseEdgeResponse);
+
+  // Temporal & graph plane
+  rpc GetHistory(GetHistoryRequest) returns (GetHistoryResponse);
+  rpc GetNeighbors(GetNeighborsRequest) returns (GetNeighborsResponse);
+  rpc CompareSnapshots(CompareSnapshotsRequest) returns (CompareSnapshotsResponse);
+
+  // Canvas projection (server-side UMAP, streamed)
+  rpc StreamProjection(StreamProjectionRequest) returns (stream ProjectionBatch);
+
+  // Control plane
+  rpc GetStats(GetStatsRequest) returns (GetStatsResponse);
+  rpc Health(HealthRequest) returns (HealthResponse);
+  rpc Login(LoginRequest) returns (LoginResponse);
+  rpc WhoAmI(WhoAmIRequest) returns (WhoAmIResponse);
+  rpc Logout(LogoutRequest) returns (LogoutResponse);
+  rpc SetConnectionSettings(SetConnectionSettingsRequest) returns (SetConnectionSettingsResponse);
+  rpc GetConnectionSettings(GetConnectionSettingsRequest) returns (GetConnectionSettingsResponse);
+  rpc ExportSnapshot(ExportSnapshotRequest) returns (stream ExportProgress);
+  rpc RestoreSnapshot(RestoreSnapshotRequest) returns (stream RestoreProgress);
+
+  // Benchmarks
+  rpc RunBenchmark(RunBenchmarkRequest) returns (stream BenchmarkProgress);
+}
+
+// Time conventions for every message in this file:
+//   - valid_from / valid_to / valid_at are Unix seconds (valid time).
+//   - commit_t is Unix nanoseconds (transaction time).
+//   - Validity is the half-open interval [valid_from, valid_to); valid_to = 0 on ingest means
+//     "current" (open-ended).
+message Edge {
+  uint64 id = 1;
+  repeated float vector = 2 [packed = true];
+  int64 valid_from = 3; // Unix seconds, inclusive
+  int64 valid_to = 4;   // Unix seconds, exclusive
+  bytes payload = 5;
+
+  // UI/Graph Metadata
+  string relation = 6;      // Type of link (e.g., "DeviceID", "UserAction")
+  uint64 from_node = 7;     // Source for graph visualization (optional)
+  uint64 to_node = 8;       // Target for graph visualization (optional)
+  int64 commit_t = 9;       // Transaction time, Unix nanoseconds
+}
+
+message IngestRequest {
+  repeated Edge edges = 1;
+}
+
+message IngestResponse {
+  repeated uint64 ids = 1;
+}
+
+message SearchRequest {
+  repeated float query_vector = 1 [packed = true];
+  int32 k = 2;
+  int64 valid_at = 3; // Unix seconds; 0 means now
+}
+
+message SearchResult {
+  uint64 id = 1;
+  float distance = 2;
+  bytes payload = 3;
+  int64 valid_from = 4;
+  int64 valid_to = 5;
+  int64 commit_t = 6;
+}
+
+message SearchResponse {
+  repeated SearchResult results = 1;
+}
+
+message DeleteRequest {
+  repeated uint64 ids = 1;
+}
+
+message DeleteResponse {
+  uint32 deleted = 1;
+}
+
+message GetEdgeRequest {
+  uint64 id = 1;
+  int64 valid_at = 2;
+}
+
+message GetEdgeResponse {
+  Edge edge = 1;
+}
+
+message ListEdgesRequest {
+  uint32 limit = 1;
+  uint64 offset = 2;
+  int64 valid_at = 3;
+}
+
+message ListEdgesResponse {
+  repeated Edge edges = 1;
+  uint64 next_offset = 2;
+}
+
+message CloseEdgeRequest {
+  uint64 id = 1;
+  int64 valid_to = 2;
+  int64 commit_t = 3;
+}
+
+message CloseEdgeResponse {
+  bool closed = 1;
+}
+
+message GetHistoryRequest {
+  uint64 id = 1; // The canonical ID we want the lineage for
+}
+
+message GetHistoryResponse {
+  repeated Edge versions = 1; // Ordered by commit_t
+}
+
+message GetNeighborsRequest {
+  uint64 id = 1;
+  int32 depth = 2; // How many hops to visualize
+}
+
+message GetNeighborsResponse {
+  repeated Edge nodes = 1;
+  repeated GraphEdge links = 2;
+}
+
+message GraphEdge {
+  uint64 source = 1;
+  uint64 target = 2;
+  float weight = 3; // Distance between vectors
+}
+
+message CompareSnapshotsRequest {
+  string left_path = 1;
+  string right_path = 2;
+}
+
+message CompareSnapshotsResponse {
+  uint64 left_size_bytes = 1;
+  uint64 right_size_bytes = 2;
+  int64 size_delta_bytes = 3;
+  bool equal = 4;
+}
+
+message StreamProjectionRequest {
+  int64 valid_at = 1;
+  uint32 max_points = 2;
+  uint32 batch_size = 3;
+}
+
+message ProjectionPoint {
+  uint64 id = 1;
+  float x = 2;
+  float y = 3;
+  string label = 4;
+}
+
+message ProjectionBatch {
+  repeated ProjectionPoint points = 1;
+  bool done = 2;
+}
+
+message GetStatsRequest {}
+
+message GetStatsResponse {
+  uint64 total_vectors = 1;
+  uint32 hnsw_layers = 2;
+  uint64 disk_usage_bytes = 3;
+  float uptime_seconds = 4;
+  map<string, uint64> relation_distribution = 5; // e.g., "device_id": 10000
+}
+
+message HealthRequest {}
+
+message HealthResponse {
+  string status = 1; // e.g. "ok"
+  float uptime_seconds = 2;
+  string version = 3;
+}
+
+message LoginRequest {
+  string username = 1;
+  string password = 2; // currently ignored (no credential persistence)
+}
+
+message LoginResponse {
+  string session_token = 1;
+  int64 expires_at_unix = 2;
+  string username = 3;
+}
+
+message WhoAmIRequest {
+  string session_token = 1;
+}
+
+message WhoAmIResponse {
+  bool authenticated = 1;
+  string username = 2;
+  int64 expires_at_unix = 3;
+}
+
+message LogoutRequest {
+  string session_token = 1;
+}
+
+message LogoutResponse {
+  bool ok = 1;
+}
+
+message ConnectionSettings {
+  string grpc_endpoint = 1;
+  bool use_tls = 2;
+  string connection_name = 3;
+}
+
+message SetConnectionSettingsRequest {
+  string session_token = 1;
+  ConnectionSettings settings = 2;
+}
+
+message SetConnectionSettingsResponse {
+  ConnectionSettings settings = 1;
+}
+
+message GetConnectionSettingsRequest {
+  string session_token = 1;
+}
+
+message GetConnectionSettingsResponse {
+  ConnectionSettings settings = 1;
+}
+
+message ExportSnapshotRequest {
+  string destination_path = 1;
+}
+
+message ExportProgress {
+  string snapshot_id = 1;
+  uint64 bytes_written = 2;
+  uint64 total_bytes = 3;
+  string status = 4;
+}
+
+message RestoreSnapshotRequest {
+  string source_path = 1;
+}
+
+message RestoreProgress {
+  string status = 1;
+  uint64 nodes_loaded = 2;
+}
+
+message RunBenchmarkRequest {
+  uint32 query_count = 1;
+  int32 k = 2;
+  int32 ef_search = 3;
+}
+
+message BenchmarkProgress {
+  string stage = 1;
+  string message = 2;
+  float qps = 3;
+  float mean_latency_ms = 4;
+  float recall_at_10 = 5;
+  bool done = 6;
+}

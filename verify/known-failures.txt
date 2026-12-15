@@ -1,0 +1,5 @@
+# Gate IDs that are expected to fail until their phase lands.
+# Format: one ID per line. Lines starting with # are comments.
+# Remove an ID from this file in the same PR that makes the gate pass.
+#
+# (empty — all tracked production gates are expected to pass)

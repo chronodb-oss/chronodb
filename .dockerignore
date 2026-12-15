@@ -1,0 +1,24 @@
+.git
+.github
+.cursor
+.vscode
+
+# Local build/runtime artifacts
+tmp/
+chronodb-data/
+dist/
+build/
+coverage.out
+*.log
+
+# Large datasets and benchmark outputs
+datasets/
+bench/sift/results/
+bench/sift/results.json
+
+# Python/cache noise
+__pycache__/
+*.pyc
+
+# OS/editor noise
+.DS_Store

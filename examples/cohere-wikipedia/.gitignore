@@ -1,0 +1,5 @@
+tmp/
+datasets/*.parquet
+datasets/*.csv
+.venv/
+*.pyc

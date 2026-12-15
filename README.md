@@ -1,0 +1,294 @@
+<p align="center">
+  <img src="docs/img/logo.svg" alt="ChronoDB" width="96">
+</p>
+
+<h1 align="center">ChronoDB</h1>
+
+<p align="center">
+  Vector search, graph links, and valid time on a single edge.
+</p>
+
+<p align="center">
+  <a href="https://github.com/chronodb-oss/chronodb/actions/workflows/ci.yml"><img src="https://github.com/chronodb-oss/chronodb/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white" alt="Go 1.26+"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue.svg" alt="Apache 2.0"></a>
+</p>
+
+ChronoDB is a single-node database for facts that are semantic, connected, and time-bounded. Each fact is a **versioned vector edge**: an embedding, a source and a target, a payload, and the interval of time it was true. Search names the moment it cares about. Edges outside that window are skipped while the index is walked.
+
+<p align="center">
+  <img src="docs/img/hero.jpg" alt="Versions of a fact along a timeline, with related nodes drawn as a graph above them" width="720">
+</p>
+
+This release is a single process. The on-disk format and the gRPC API can still change before 1.0.
+
+## Use cases
+
+ChronoDB fits when the thing you store is a fact with three parts at once: what it means, what it connects, and when it was true. A plain vector index answers "what is similar now." An edge here can answer "what was similar then," and a new version does not erase the old one.
+
+**Agent memory.** A memory is an edge. The payload is the text, the vector is its embedding, and the endpoints are the user, session, or other memory it belongs to. Recall uses the same query at `valid_at = now` or at a timestamp from earlier in the conversation. When a fact changes, close the edge and write the successor. The old memory stays searchable for the window it was true.
+
+**Documents that get revised.** Each chunk of a page is an edge with the embedding of that revision. A later edit is a new edge whose validity starts where the previous one ends. One query vector returns the 2023 article or the 2026 update, depending on `valid_at`. [examples/cohere-wikipedia](examples/cohere-wikipedia/README.md) is this pattern on a Wikipedia shard.
+
+**Relationships that expire.** "Device 14 is assigned to Ada" or "this service depends on that one" is an edge with a validity window, not a row you overwrite. Search can fuzzy-match the relationship by embedding. An in-process traversal lists what a node was connected to at a chosen time. `chronicle graph` prints the adjacency that is valid now.
+
+**A semantic hit, then its neighborhood.** Find the incident, ticket, or note closest to a query, then walk out from its source and target through edges that were valid at the same time. The vector search and the graph walk share one clock, so the neighborhood is the one that existed then, not the one that exists today.
+
+Attribute tags (role, tenant, source system) can narrow that walk. They are available on the in-process executor. The gRPC `Search` method takes a vector, `k`, and `valid_at`.
+
+## Quick start
+
+Requires Go 1.26 or newer.
+
+```bash
+git clone https://github.com/chronodb-oss/chronodb.git
+cd chronodb
+go run ./cmd/chronod --db ./data
+```
+
+`chronod` listens on `127.0.0.1:50051`. Stop it with Ctrl-C. Shutdown flushes a vector snapshot to `data/hnsw.snap` and closes the store.
+
+### Authentication
+
+Set `CHRONODB_PASSWORD` to require a session token on every RPC except `Health` and `Login`:
+
+```bash
+export CHRONODB_PASSWORD='your-secret'
+go run ./cmd/chronod --db ./data
+```
+
+Clients call `Login` with that password, then send the returned token as gRPC metadata `session-token` or `Authorization: Bearer <token>`.
+
+Binding a non-loopback address (for example `0.0.0.0:50051` in Docker) **requires** `CHRONODB_PASSWORD`. For lab-only open access, pass `--allow-insecure` or set `CHRONODB_ALLOW_INSECURE=1`. Optional TLS: `-tls-cert` and `-tls-key`.
+
+Docker Compose should set `CHRONODB_PASSWORD` on the chronodb service and have the app (for example Meridian) log in and attach the token on every call. Existing `./data` volumes created as root need `chown` to the `chronodb` user after upgrading the image.
+
+Once the module is published, the binaries install directly:
+
+```bash
+go install github.com/chronodb-oss/chronodb/cmd/chronod@latest
+go install github.com/chronodb-oss/chronodb/cmd/chronicle@latest
+```
+
+A health check from the repo, using the checked-in proto:
+
+```bash
+grpcurl -plaintext \
+  -proto proto/chronodb/v1/chronodb.proto \
+  127.0.0.1:50051 chronodb.v1.ChronoDBService/Health
+```
+
+### Write an edge, then search it
+
+Vectors in one database share a dimension, fixed by the first insert. The default index is scalar-quantized int8 (SQ8) with cosine distance, so components should sit in **[-1, 1]**, the range L2-normalized embedding models already use.
+
+```go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"time"
+
+	chronodbv1 "github.com/chronodb-oss/chronodb/gen/go/chronodb/v1"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+)
+
+func main() {
+	conn, err := grpc.NewClient("127.0.0.1:50051", grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer conn.Close()
+
+	client := chronodbv1.NewChronoDBServiceClient(conn)
+	ctx := context.Background()
+	now := time.Now().Unix()
+
+	stream, err := client.Ingest(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := stream.Send(&chronodbv1.IngestRequest{
+		Edges: []*chronodbv1.Edge{{
+			Vector:    []float32{0.9, 0.1, 0, 0},
+			ValidFrom: now,
+			Payload:   []byte("starship rolled out"),
+			Relation:  "mentions",
+			FromNode:  1,
+			ToNode:    2,
+		}},
+	}); err != nil {
+		log.Fatal(err)
+	}
+	ingested, err := stream.CloseAndRecv()
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("ids", ingested.Ids)
+
+	res, err := client.Search(ctx, &chronodbv1.SearchRequest{
+		QueryVector: []float32{0.9, 0.1, 0, 0},
+		K:           5,
+		ValidAt:     now,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, hit := range res.Results {
+		fmt.Printf("id=%d distance=%.4f payload=%s\n", hit.Id, hit.Distance, hit.Payload)
+	}
+}
+```
+
+`valid_to = 0` on ingest means the edge is still open. Close it later with `CloseEdge` and write the successor with `valid_from` set to that same timestamp. The two versions share a boundary and never overlap. Search at the earlier time returns the old payload. Search after the boundary returns the new one. [examples/cohere-wikipedia](examples/cohere-wikipedia/README.md) runs this against a Wikipedia embedding shard.
+
+## The record
+
+A versioned vector edge is the only stored object.
+
+| Field | What it holds |
+| --- | --- |
+| `id` | Monotonic edge id. Indexed ids fit in 32 bits. |
+| `vector` | Embedding. Stored as int8 by default, float32 when configured. |
+| `from_node`, `to_node`, `relation` | The graph edge. `relation` is a `uint16`. A numeric string is parsed; any other string is hashed. |
+| `valid_from`, `valid_to` | When the fact was true. Unix **seconds**. Half-open interval `[valid_from, valid_to)`. |
+| `commit_t` | When ChronoDB recorded it. Unix **nanoseconds**. Search does not filter on this clock. |
+| `payload` | Opaque bytes. Returned with search hits. |
+| attributes | In-process only. Interned `key:value` tags, filtered with Roaring bitmaps. The gRPC `Edge` message does not carry them yet. |
+
+Valid time is when the fact held in the world. Commit time is when the row was written. Search filters on valid time. Closing an edge sets `valid_to` on that same id. The successor is a new edge, opened at the same timestamp, so the two windows meet and do not overlap. The store keeps the current row for each id.
+
+On the gRPC `Search` call, `valid_at = 0` means now. Inside the process, `ValidAt: -1` skips the time check, and `ValidAt: 0` means the Unix epoch.
+
+## How a query runs
+
+<p align="center">
+  <img src="docs/img/architecture.svg" alt="Architecture: chronod, the in-process engine, and chronicle sit on one executor. A query filters attributes, searches a temporal HNSW index, loads edge rows, and optionally walks the graph. BadgerDB stores the edges." width="880">
+</p>
+
+`chronod` is the server. The same executor is what in-process callers use. `chronicle` opens the store directly when you want to read a key or an adjacency list.
+
+A fused search does four things, in order:
+
+1. Intersect Roaring bitmaps when the query includes attribute tags. The gRPC `Search` RPC does not take tags yet. The in-process executor does.
+2. Walk an in-memory HNSW index. Nodes outside the validity window, or outside the bitmap, are skipped during the walk.
+3. Load the surviving edge rows from Badger.
+4. Optionally expand each hit with a temporal BFS over the property graph, from its source and target, up to 3 hops. That expansion is on the in-process executor.
+
+The default HNSW settings are SQ8, cosine, `M=16`, `efConstruction=200`, `efSearch=20`. A float32 index, and L2 distance, are available when the engine is opened in-process with another config. `chronod` uses the default.
+
+On close, the HNSW graph is written to `hnsw.snap` next to the Badger directory. The next open loads that snapshot and replays any edges committed after it. If the snapshot is unreadable, startup rebuilds the index from the edge keys.
+
+Badger key families:
+
+| Prefix | Contents |
+| --- | --- |
+| `e:` | Edge rows |
+| `g:` `r:` | Forward and reverse adjacency |
+| `t:` `c:` | Valid time and commit time |
+| `a:` `k:` `b:` | Attribute names, tag dictionary, Roaring bitmaps |
+
+## gRPC
+
+The contract is [`proto/chronodb/v1/chronodb.proto`](proto/chronodb/v1/chronodb.proto). Generated Go stubs live at `github.com/chronodb-oss/chronodb/gen/go/chronodb/v1`.
+
+| RPC | Use it to |
+| --- | --- |
+| `Ingest` | Stream batches of edges. Client streaming. |
+| `Search` | k nearest neighbors at a `valid_at`. |
+| `GetEdge` `ListEdges` | Read one edge, or a page of them. |
+| `CloseEdge` | End a validity window. |
+| `Delete` | Remove edges from the store and the indexes. |
+| `GetHistory` | The current row for an id. Older payloads for the same id are not retained. |
+| `GetNeighbors` | Neighborhood in the HNSW index, out to a depth. This is the vector graph, separate from the property-graph BFS. |
+| `GetStats` `Health` | Node counts, disk usage, uptime. |
+| `ExportSnapshot` `RestoreSnapshot` | Copy the vector snapshot out and back. |
+
+`Ingest` and `Search` messages are capped at 8 MiB.
+
+## In-process
+
+`internal/engine` is usable from this module. Programs outside the module talk to `chronod`.
+
+```go
+// engine "github.com/chronodb-oss/chronodb/internal/engine"
+// core   "github.com/chronodb-oss/chronodb/internal/core"
+// vector "github.com/chronodb-oss/chronodb/internal/index/vector"
+
+db, err := engine.Open(dir)
+if err != nil {
+	log.Fatal(err)
+}
+defer db.Close()
+
+id := db.NextEdgeID()
+err = db.Executor().AddEdge(&core.Edge{
+	ID:        id,
+	Source:    1,
+	Target:    2,
+	Vector:    vector.QuantizeSQ8([]float32{0.9, 0.1, 0, 0}),
+	CommitT:   core.NowCommitTime(),
+	ValidFrom: core.NowValidTime(),
+	ValidTo:   core.CurrentValidTo,
+	Payload:   []byte("starship rolled out"),
+})
+
+res, err := db.Executor().ExecuteSearch([]float32{0.9, 0.1, 0, 0}, engine.QueryOptions{
+	K:       10,
+	ValidAt: time.Now().Unix(),
+})
+```
+
+`pkg/memory` is a thin helper for that path: an `Embedder` turns text into a vector, `Store` writes an edge, `Recall` searches. Tests use `MockEmbedder`, which is deterministic and keyword-aware. Bring your own embedder for real models.
+
+## chronicle
+
+`chronicle` reads a data directory without starting the server.
+
+```bash
+go run ./cmd/chronicle --db ./data inspect 1
+go run ./cmd/chronicle --db ./data keys -limit 20 e:
+go run ./cmd/chronicle --db ./data graph 42
+```
+
+`inspect` prints one edge, including its validity window and payload. `keys` lists a prefix. `graph` prints the adjacency list of a node.
+
+## Benchmark
+
+A published float32 run on [SIFT1M](http://corpus-texmex.irisa.fr/) (1,000,000 vectors, 128 dimensions, 10,000 queries, L2). This is the float32 index, not the default SQ8 server. Full notes and frozen JSON for that run live in the sibling [chronodb-docs](https://github.com/chrono-database/chronodb-docs) archive (`archive/benchmarks/sift1m/`).
+
+| efSearch | Recall@10 | p50 | QPS |
+| ---: | ---: | ---: | ---: |
+| 64 | 0.910 | 2.80 ms | 355 |
+| 128 | 0.962 | 5.24 ms | 194 |
+| 256 | 0.987 | 10.1 ms | 101 |
+| 512 | 0.996 | 20.4 ms | 50 |
+
+Reproduce it when `datasets/sift` is present (see [bench/sift/README.md](bench/sift/README.md)):
+
+```bash
+make sift
+```
+
+## Example
+
+[examples/cohere-wikipedia](examples/cohere-wikipedia/README.md) loads a Cohere Wikipedia parquet shard and runs the time-travel demo: a synthetic 2026 update of an article is visible only when `valid_at` falls inside 2026. The walkthrough there covers the download, the server, and the Python client.
+
+## Development
+
+```bash
+make build             # go build ./...
+make test              # go test ./...
+make lint              # golangci-lint run ./...
+make proto             # regenerate Go stubs from the proto
+make verify-pr         # production gates (PR tier)
+```
+
+CI runs `go test -race`, `./verify/run.sh pr`, golangci-lint, and govulncheck on pushes and pull requests to `main`. Historical design notes and step plans live in [chronodb-docs](https://github.com/chrono-database/chronodb-docs).
+
+## License
+
+Apache 2.0. See [LICENSE](LICENSE).

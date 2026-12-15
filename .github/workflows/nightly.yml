@@ -1,0 +1,37 @@
+name: Nightly verify
+
+on:
+  schedule:
+    - cron: "0 8 * * *" # 08:00 UTC
+  workflow_dispatch:
+    inputs:
+      sift_results:
+        description: "Optional path to existing SIFT results.json (skip rebuild)"
+        required: false
+        default: ""
+
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Download dependencies
+        run: go mod download
+
+      - name: Nightly verify (excluding multi-hour SIFT by default)
+        env:
+          # SIFT1M is opt-in on the runner; set CHRONODB_SIFT_RESULTS or provide datasets.
+          CHRONODB_SKIP_SIFT: "1"
+        run: |
+          # Drop sift check from this default job when datasets are absent.
+          if [[ ! -f datasets/sift/sift_base.fvecs ]]; then
+            mv verify/checks/43-sift-recall.sh verify/checks/43-sift-recall.sh.disabled
+          fi
+          ./verify/run.sh nightly
