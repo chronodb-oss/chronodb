@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 660" role="img"><title>chronod and the in-process engine share one executor. A query filters by tags, searches vectors by graph walk or scan, loads rows and optionally walks the graph, all at the same valid_at and as_of. Bitmaps and the vector index live in memory and are rebuilt or corrected from BadgerDB, which chronicle reads directly.</title>
+<rect x="0.75" y="0.75" width="1078.5" height="658.5" rx="18" fill="#F8F9FB" stroke="#CBD2DA" stroke-width="1.5" />
+<rect x="36" y="36" width="376" height="70" rx="10" fill="#FFFFFF" stroke="#CBD2DA" stroke-width="1.5" />
+<text x="54" y="65" fill="#17202B" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" font-weight="600" text-anchor="start" >chronod</text>
+<text x="54" y="87" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >gRPC server</text>
+<rect x="436" y="36" width="376" height="70" rx="10" fill="#FFFFFF" stroke="#CBD2DA" stroke-width="1.5" />
+<text x="454" y="65" fill="#17202B" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" font-weight="600" text-anchor="start" >engine</text>
+<text x="454" y="87" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >in-process, for code in this module</text>
+<rect x="852" y="36" width="192" height="70" rx="10" fill="#FFFFFF" stroke="#CBD2DA" stroke-width="1.5" />
+<text x="870" y="65" fill="#17202B" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="16" font-weight="600" text-anchor="start" >chronicle</text>
+<text x="870" y="87" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >offline inspector</text>
+<path d="M224 106V138M219 133L224 138L229 133" fill="none" stroke="#5B6673" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M624 106V138M619 133L624 138L629 133" fill="none" stroke="#5B6673" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="36" y="142" width="776" height="196" rx="14" fill="#EEF1F4" stroke="none" stroke-width="1.5" />
+<text x="56" y="170" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600" text-anchor="start" >One query</text>
+<rect x="56" y="186" width="166" height="88" rx="10" fill="#FFFFFF" stroke="#CBD2DA" stroke-width="1.5" />
+<text x="74" y="215" fill="#17202B" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" text-anchor="start" >1  Tags</text>
+<text x="74" y="237" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >keep the edges that</text>
+<text x="74" y="256" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >carry every tag</text>
+<rect x="246" y="186" width="166" height="88" rx="10" fill="#FFFFFF" stroke="#CBD2DA" stroke-width="1.5" />
+<text x="264" y="215" fill="#17202B" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" text-anchor="start" >2  Vectors</text>
+<text x="264" y="237" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >walk or scan, by</text>
+<text x="264" y="256" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >estimated cost</text>
+<path d="M227 230H241M236 225L241 230L236 235" fill="none" stroke="#5B6673" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="436" y="186" width="166" height="88" rx="10" fill="#FFFFFF" stroke="#CBD2DA" stroke-width="1.5" />
+<text x="454" y="215" fill="#17202B" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" text-anchor="start" >3  Rows</text>
+<text x="454" y="237" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >load the edges</text>
+<text x="454" y="256" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >that were found</text>
+<path d="M417 230H431M426 225L431 230L426 235" fill="none" stroke="#5B6673" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+<rect x="626" y="186" width="166" height="88" rx="10" fill="#FFFFFF" stroke="#CBD2DA" stroke-width="1.5" />
+<text x="644" y="215" fill="#17202B" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" text-anchor="start" >4  Graph</text>
+<text x="644" y="237" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >optional: walk on</text>
+<text x="644" y="256" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >from each hit</text>
+<path d="M607 230H621M616 225L621 230L616 235" fill="none" stroke="#5B6673" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M246 296H792" fill="none" stroke="#D9731A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="329" cy="296" r="4.5" fill="#D9731A" stroke="#EEF1F4" stroke-width="2"/>
+<circle cx="709" cy="296" r="4.5" fill="#D9731A" stroke="#EEF1F4" stroke-width="2"/>
+<text x="519" y="321" fill="#17202B" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="400" text-anchor="middle" >the same valid_at and as_of</text>
+<rect x="36" y="392" width="186" height="92" rx="10" fill="#FFFFFF" stroke="#CBD2DA" stroke-width="1.5" />
+<text x="54" y="421" fill="#17202B" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" text-anchor="start" >Tag bitmaps</text>
+<text x="54" y="443" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >Roaring, one per tag</text>
+<rect x="246" y="392" width="212" height="92" rx="10" fill="#FFFFFF" stroke="#CBD2DA" stroke-width="1.5" />
+<text x="264" y="421" fill="#17202B" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" text-anchor="start" >Vector index</text>
+<text x="264" y="443" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >HNSW graph, revisions</text>
+<text x="264" y="462" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >of a fact share a node</text>
+<path d="M96 274V388M91 383L96 388L101 383" fill="none" stroke="#5B6673" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M286 338V388M281 383L286 388L291 383" fill="none" stroke="#5B6673" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+<text x="108" y="369" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" >intersect</text>
+<text x="298" y="369" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" >search</text>
+<rect x="36" y="536" width="1008" height="92" rx="10" fill="#FFFFFF" stroke="#CBD2DA" stroke-width="1.5" />
+<text x="56" y="566" fill="#17202B" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" text-anchor="start" >BadgerDB</text>
+<text x="146" y="566" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >the only source of truth</text>
+<text x="56" y="602" fill="#0F8079" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="600" text-anchor="start" >e:</text>
+<text x="80.6" y="602" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >current</text>
+<text x="182" y="602" fill="#0F8079" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="600" text-anchor="start" >v:</text>
+<text x="206.6" y="602" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >earlier versions</text>
+<text x="364" y="602" fill="#0F8079" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="600" text-anchor="start" >g: r: G: R:</text>
+<text x="463.3" y="602" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >links</text>
+<text x="548" y="602" fill="#0F8079" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="600" text-anchor="start" >t: c:</text>
+<text x="597.5" y="602" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >times</text>
+<text x="690" y="602" fill="#0F8079" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="600" text-anchor="start" >a: k: n:</text>
+<text x="764.4" y="602" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >names</text>
+<text x="856" y="602" fill="#0F8079" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="600" text-anchor="start" >m:</text>
+<text x="880.6" y="602" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="400" text-anchor="start" >settings</text>
+<path d="M519 338V532M514 527L519 532L524 527" fill="none" stroke="#5B6673" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M709 338V532M704 527L709 532L714 527" fill="none" stroke="#5B6673" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M948 106V532M943 527L948 532L953 527" fill="none" stroke="#5B6673" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+<text x="531" y="369" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" >read</text>
+<text x="721" y="369" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" >follow links</text>
+<text x="936" y="369" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="end" >inspect</text>
+<path d="M129 536V488M124 493L129 488L134 493" fill="none" stroke="#0F8079" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+<path d="M352 536V488M347 493L352 488L357 493" fill="none" stroke="#0F8079" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+<text x="141" y="517" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" >rebuilt on open</text>
+<text x="364" y="517" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="400" text-anchor="start" >corrected on open</text>
+</svg>

@@ -26,7 +26,9 @@ CI runs race tests, `./verify/run.sh pr`, golangci-lint, and govulncheck.
 
 ## Design notes
 
-Long-form plans and benchmark archives live in the sibling [chronodb-docs](https://github.com/chrono-database/chronodb-docs) repo—not in this tree.
+The [paper](docs/paper/chronodb.md) explains the design.
+
+The README images come from `python3 docs/img/build.py`. Edit the script, not the images.
 
 ## License
 

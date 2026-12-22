@@ -1,8 +1,9 @@
-<p align="center">
-  <img src="docs/img/logo.svg" alt="ChronoDB" width="96">
-</p>
-
-<h1 align="center">ChronoDB</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/wordmark-dark.svg">
+    <img src="docs/img/wordmark-light.svg" alt="ChronoDB" width="320">
+  </picture>
+</h1>
 
 <p align="center">
   Vector search, graph links, and valid time on a single edge.
@@ -17,7 +18,10 @@
 ChronoDB is a single-node database for facts that are semantic, connected, and time-bounded. Each fact is a **versioned vector edge**: an embedding, a source and a target, a payload, and the interval of time it was true. Search names the moment it cares about. Edges outside that window are skipped while the index is walked.
 
 <p align="center">
-  <img src="docs/img/hero.jpg" alt="Versions of a fact along a timeline, with related nodes drawn as a graph above them" width="720">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/hero-dark.svg">
+    <img src="docs/img/hero-light.svg" alt="Facts about Ada change over the years. A search at October 2023 finds Acme, Lisbon and Ines. The same search now finds Globex, Oslo and Theo." width="880">
+  </picture>
 </p>
 
 This release is a single process. The on-disk format and the gRPC API can still change before 1.0.
@@ -26,7 +30,7 @@ This release is a single process. The on-disk format and the gRPC API can still 
 
 ChronoDB fits when the thing you store is a fact with three parts at once: what it means, what it connects, and when it was true. A plain vector index answers "what is similar now." An edge here can answer "what was similar then," and a new version does not erase the old one.
 
-**Agent memory.** A memory is an edge. The payload is the text, the vector is its embedding, and the endpoints are the user, session, or other memory it belongs to. Recall uses the same query at `valid_at = now` or at a timestamp from earlier in the conversation. When a fact changes, close the edge and write the successor. The old memory stays searchable for the window it was true.
+**Agent memory.** A memory is an edge. The payload is the text, the vector is its embedding, and the endpoints are the user, session, or other memory it belongs to. Recall uses the same query at `valid_at = now` or at a timestamp from earlier in the conversation. When a fact changes, `SupersedeEdge` closes the edge and writes its successor. The old memory stays searchable for the window it was true.
 
 **Documents that get revised.** Each chunk of a page is an edge with the embedding of that revision. A later edit is a new edge whose validity starts where the previous one ends. One query vector returns the 2023 article or the 2026 update, depending on `valid_at`. [examples/cohere-wikipedia](examples/cohere-wikipedia/README.md) is this pattern on a Wikipedia shard.
 
@@ -61,7 +65,7 @@ Clients call `Login` with that password, then send the returned token as gRPC me
 
 Binding a non-loopback address (for example `0.0.0.0:50051` in Docker) **requires** `CHRONODB_PASSWORD`. For lab-only open access, pass `--allow-insecure` or set `CHRONODB_ALLOW_INSECURE=1`. Optional TLS: `-tls-cert` and `-tls-key`.
 
-Docker Compose should set `CHRONODB_PASSWORD` on the chronodb service and have the app (for example Meridian) log in and attach the token on every call. Existing `./data` volumes created as root need `chown` to the `chronodb` user after upgrading the image.
+Docker Compose should set `CHRONODB_PASSWORD` on the chronodb service and have the app log in and attach the token on every call. Existing `./data` volumes created as root need `chown` to the `chronodb` user after upgrading the image.
 
 Once the module is published, the binaries install directly:
 
@@ -179,6 +183,13 @@ Nothing is overwritten. When an edge is closed, re-ingested, or retracted, its e
 | `valid_at = T` | What was true at T, according to everything known today. |
 | `valid_at = T, as_of = S` | What we believed at S about T, before any later correction. |
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/two-clocks-dark.svg">
+    <img src="docs/img/two-clocks-light.svg" alt="In April we record that Ada moved from Acme to Globex in March. Asked about mid March, the database answers Globex today, and Acme as of late February." width="820">
+  </picture>
+</p>
+
 `as_of` is Unix nanoseconds on `Search`, `GetEdge`, `ListEdges` and `Traverse`; 0 means the latest state. The state at a given `as_of` never changes, even while writes are running. (Search is still approximate: the index may rank a near-tie differently once it has grown.) A time in the future is rejected, because its answer could still change. `GetHistory` lists every version of an id.
 
 `Delete` is the exception: by default it erases an edge and its history, so `as_of` no longer finds it. Pass `keep_history = true` to withdraw the edge from current results and keep its past.
@@ -192,7 +203,10 @@ In gRPC, `valid_at = 0` means now for `Search` and `Traverse`, and "do not check
 ## How a query runs
 
 <p align="center">
-  <img src="docs/img/architecture.svg" alt="Architecture: chronod, the in-process engine, and chronicle sit on one executor. A query filters attributes, searches a temporal HNSW index, loads edge rows, and optionally walks the graph. BadgerDB stores the edges." width="880">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/architecture-dark.svg">
+    <img src="docs/img/architecture-light.svg" alt="Architecture: chronod and the in-process engine share one executor. A query filters by tags, finds vectors by graph walk or scan, loads rows and optionally walks the graph, at the same valid_at and as_of. The indexes in memory are rebuilt or corrected from BadgerDB, which chronicle reads directly." width="880">
+  </picture>
 </p>
 
 `chronod` is the server. The same executor is what in-process callers use. `chronicle` opens the store directly when you want to read a key or an adjacency list.
@@ -308,7 +322,7 @@ The last column fetches 100 rows from the same index with no time filter and dro
 
 Compared with other engines on identical vectors:
 
-- **[hnswlib](https://github.com/nmslib/hnswlib)** is 1.5 to 2.9 times faster for current facts at equal recall (at least 0.99), and also faster for searches of the past. With `ef_search` 64 for both, ChronoDB is faster at 50 revisions, but hnswlib does not need so wide a search there. ChronoDB is faster for one tenant once facts have been revised. An hnswlib index that holds only current facts, and so no history, answers in less than 0.1 ms.
+- **[hnswlib](https://github.com/nmslib/hnswlib)** is 1.5 to 2.9 times faster for current facts at equal recall (at least 0.99), and also faster for searches of the past. With `ef_search` 64 for both, ChronoDB is faster at 50 revisions, but hnswlib does not need so wide a search there. ChronoDB is faster for one tenant once facts have been revised. An hnswlib index that holds only current facts, and so no history, answers in 0.04 to 0.15 ms.
 - **[Qdrant](https://qdrant.tech)** is 1.4 to 3 times faster for one tenant, and 3.6 times faster for current facts at 50 revisions. At equal recall it leads for every query at 20 and 50 revisions. ChronoDB leads for the past at 5 revisions, where Qdrant reached a recall of 0.99 only by exact search (28 ms against 2 ms). Its recall depends more on its settings and on the number of revisions. Its int8 mode re-ranks with the original vectors and finds more than ChronoDB's SQ8.
 
 [bench/revisions](bench/revisions/README.md) has the tables and explains the setup. `make bench-revisions` runs a small version.
@@ -324,13 +338,17 @@ Compared with other engines on identical vectors:
 | 256 | 0.997 | 1.17 ms | 1.53 ms | 894 |
 | 512 | 0.999 | 2.07 ms | 2.79 ms | 502 |
 
-Loading took 13 minutes (1,265 edges/s, stored and indexed, without syncing each write). Reopening from the snapshot takes 5 seconds. Raw results are archived in the sibling [chronodb-docs](https://github.com/chrono-database/chronodb-docs) (`archive/benchmarks/`).
+Loading took 13 minutes (1,265 edges/s, stored and indexed, without syncing each write). Reopening from the snapshot takes 5 seconds.
 
 Reproduce it when `datasets/sift` is present (see [bench/sift/README.md](bench/sift/README.md)):
 
 ```bash
 go run ./bench/sift -data ./datasets/sift -float -ef-construction 200
 ```
+
+## Paper
+
+*ChronoDB: A Unified Engine for Temporal Graph–Vector Retrieval* describes the design and the measurements in full, including the cases where other engines are faster. It is a preprint and has not been peer reviewed. Read the [PDF](docs/paper/chronodb.pdf) or the [Markdown](docs/paper/chronodb.md).
 
 ## Example
 
@@ -348,7 +366,7 @@ make proto-check       # fail if the checked-in stubs are out of date
 make verify-pr         # production gates (PR tier)
 ```
 
-CI runs `go test -race`, `./verify/run.sh pr`, golangci-lint, and govulncheck on pushes and pull requests to `main`. Historical design notes and step plans live in [chronodb-docs](https://github.com/chrono-database/chronodb-docs).
+CI runs `go test -race`, `./verify/run.sh pr`, golangci-lint, and govulncheck on pushes and pull requests to `main`.
 
 ## License
 

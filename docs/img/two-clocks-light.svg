@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 440" role="img"><title>In April we record that Ada moved from Acme to Globex in March. Asked about mid March, the database answers Globex today, and Acme as of late February.</title>
+<rect x="0.75" y="0.75" width="1078.5" height="438.5" rx="18" fill="#F8F9FB" stroke="#CBD2DA" stroke-width="1.5" />
+<rect x="134" y="203" width="572" height="149" rx="10" fill="#FCEBDA" stroke="#D9731A" stroke-width="2" />
+<rect x="134" y="44" width="185" height="153" rx="10" fill="#EEF1F4" stroke="#CBD2DA" stroke-width="2" />
+<rect x="325" y="44" width="381" height="153" rx="10" fill="#DCF1EF" stroke="#0F8079" stroke-width="2" />
+<text x="154" y="334" fill="#17202B" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" text-anchor="start" >Acme, with no known end</text>
+<text x="154" y="76" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="400" text-anchor="start" >Acme, until March</text>
+<text x="344" y="76" fill="#17202B" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" text-anchor="start" >Globex, from March</text>
+<path d="M130 38V356H712" fill="none" stroke="#5B6673" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+<text x="134" y="380" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" text-anchor="middle" >Jan</text>
+<text x="116" y="361" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" text-anchor="end" >Jan</text>
+<text x="226" y="380" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" text-anchor="middle" >Feb</text>
+<text x="116" y="309" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" text-anchor="end" >Feb</text>
+<text x="322" y="380" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" text-anchor="middle" >Mar</text>
+<text x="116" y="257" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" text-anchor="end" >Mar</text>
+<text x="418" y="380" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" text-anchor="middle" >Apr</text>
+<text x="116" y="205" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" text-anchor="end" >Apr</text>
+<text x="514" y="380" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" text-anchor="middle" >May</text>
+<text x="116" y="153" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" text-anchor="end" >May</text>
+<text x="610" y="380" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" text-anchor="middle" >Jun</text>
+<text x="116" y="101" fill="#5B6673" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="14" font-weight="400" text-anchor="end" >Jun</text>
+<text x="418" y="410" fill="#17202B" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="400" text-anchor="middle" >valid time: when it was true</text>
+<text x="48" y="200" fill="#17202B" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="400" text-anchor="middle" transform="rotate(-90 48 200)">commit time: when we recorded it</text>
+<path d="M365.2 129.8H760" fill="none" stroke="#0F8079" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 6"/>
+<circle cx="365.2" cy="129.8" r="9" fill="#0F8079" stroke="#F8F9FB" stroke-width="3"/>
+<circle cx="760" cy="129.8" r="4" fill="#0F8079" stroke="none" stroke-width="0"/>
+<text x="784" y="115.8" fill="#17202B" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" text-anchor="start" >Known today</text>
+<text x="784" y="138.8" fill="#5B6673" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" font-weight="400" text-anchor="start" >valid_at = mid March</text>
+<text x="784" y="166.8" fill="#0F8079" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" text-anchor="start" >→ Globex</text>
+<path d="M365.2 265H760" fill="none" stroke="#D9731A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 6"/>
+<circle cx="365.2" cy="265" r="9" fill="#D9731A" stroke="#F8F9FB" stroke-width="3"/>
+<circle cx="760" cy="265" r="4" fill="#D9731A" stroke="none" stroke-width="0"/>
+<text x="784" y="251" fill="#17202B" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" text-anchor="start" >Known in late February</text>
+<text x="784" y="274" fill="#5B6673" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" font-weight="400" text-anchor="start" >valid_at = mid March</text>
+<text x="784" y="295" fill="#5B6673" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" font-weight="400" text-anchor="start" >as_of = late February</text>
+<text x="784" y="323" fill="#D9731A" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="17" font-weight="600" text-anchor="start" >→ Acme</text>
+</svg>
