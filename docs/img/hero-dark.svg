@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 414" role="img"><title>Facts about Ada change over the years. A search at October 2023 finds Acme, Lisbon and Ines. The same search now finds Globex, Oslo and Theo.</title>
+<rect x="0.75" y="0.75" width="1178.5" height="412.5" rx="18" fill="#10161D" stroke="#36414D" stroke-width="1.5" />
+<defs><linearGradient id="open" x1="0" x2="1"><stop offset="0.6" stop-color="#15363A"/><stop offset="1" stop-color="#15363A" stop-opacity="0"/></linearGradient><linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="1065.0000000000136" x2="1140" y1="0" y2="0"><stop offset="0.25" stop-color="#4FC7BC"/><stop offset="1" stop-color="#4FC7BC" stop-opacity="0"/></linearGradient></defs>
+<path d="M330 92V360" fill="none" stroke="#36414D" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 6"/>
+<text x="330" y="386" fill="#9BA7B4" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="400" text-anchor="middle" >2022</text>
+<path d="M480 92V360" fill="none" stroke="#36414D" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 6"/>
+<text x="480" y="386" fill="#9BA7B4" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="400" text-anchor="middle" >2023</text>
+<path d="M630 92V360" fill="none" stroke="#36414D" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 6"/>
+<text x="630" y="386" fill="#9BA7B4" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="400" text-anchor="middle" >2024</text>
+<path d="M780 92V360" fill="none" stroke="#36414D" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 6"/>
+<text x="780" y="386" fill="#9BA7B4" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="400" text-anchor="middle" >2025</text>
+<path d="M930 92V360" fill="none" stroke="#36414D" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="1 6"/>
+<text x="930" y="386" fill="#9BA7B4" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15" font-weight="400" text-anchor="middle" >2026</text>
+<path d="M92 229C150 229 130 143 186 143" fill="none" stroke="#36414D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<text x="196" y="148" fill="#9BA7B4" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="400" text-anchor="start" >works_at</text>
+<rect x="333" y="118" width="331.5" height="50" rx="10" fill="#3C2A19" stroke="#F5A254" stroke-width="2" />
+<text x="351" y="149" fill="#EDF1F5" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="600" text-anchor="start" >Acme</text>
+<path d="M1140 118H680.5q-10 0 -10 10V158q0 10 10 10H1140" fill="url(#open)" stroke="url(#edge)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<text x="688.5" y="149" fill="#EDF1F5" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="600" text-anchor="start" >Globex</text>
+<path d="M92 229C150 229 130 229 186 229" fill="none" stroke="#36414D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<text x="196" y="234" fill="#9BA7B4" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="400" text-anchor="start" >lives_in</text>
+<rect x="333" y="204" width="144" height="50" rx="10" fill="#1D252E" stroke="none" stroke-width="2" />
+<text x="351" y="235" fill="#9BA7B4" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" >Berlin</text>
+<rect x="483" y="204" width="309" height="50" rx="10" fill="#3C2A19" stroke="#F5A254" stroke-width="2" />
+<text x="501" y="235" fill="#EDF1F5" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="600" text-anchor="start" >Lisbon</text>
+<path d="M1140 204H808q-10 0 -10 10V244q0 10 10 10H1140" fill="url(#open)" stroke="url(#edge)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<text x="816" y="235" fill="#EDF1F5" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="600" text-anchor="start" >Oslo</text>
+<path d="M92 229C150 229 130 315 186 315" fill="none" stroke="#36414D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<text x="196" y="320" fill="#9BA7B4" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="400" text-anchor="start" >reports_to</text>
+<rect x="333" y="290" width="106.5" height="50" rx="10" fill="#1D252E" stroke="none" stroke-width="2" />
+<text x="351" y="321" fill="#9BA7B4" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" >Mira</text>
+<rect x="445.5" y="290" width="421.5" height="50" rx="10" fill="#3C2A19" stroke="#F5A254" stroke-width="2" />
+<text x="463.5" y="321" fill="#EDF1F5" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="600" text-anchor="start" >Ines</text>
+<path d="M1140 290H883q-10 0 -10 10V330q0 10 10 10H1140" fill="url(#open)" stroke="url(#edge)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<text x="891" y="321" fill="#EDF1F5" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="600" text-anchor="start" >Theo</text>
+<circle cx="74" cy="229" r="32" fill="#EDF1F5" stroke="none" stroke-width="0"/>
+<text x="74" y="235" fill="#10161D" font-family="ui-sans-serif, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="18" font-weight="600" text-anchor="middle" >Ada</text>
+<path d="M598.5 76V360" fill="none" stroke="#F5A254" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="598.5" cy="168" r="5.5" fill="#F5A254" stroke="#10161D" stroke-width="2.5"/>
+<circle cx="598.5" cy="254" r="5.5" fill="#F5A254" stroke="#10161D" stroke-width="2.5"/>
+<circle cx="598.5" cy="340" r="5.5" fill="#F5A254" stroke="#10161D" stroke-width="2.5"/>
+<rect x="500.5" y="42" width="196" height="34" rx="17" fill="#F5A254" stroke="none" stroke-width="1.5" />
+<text x="598.5" y="64" fill="#10161D" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600" text-anchor="middle" >valid_at = Oct 2023</text>
+<path d="M1065 76V360" fill="none" stroke="#4FC7BC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+<circle cx="1065" cy="168" r="5.5" fill="#4FC7BC" stroke="#10161D" stroke-width="2.5"/>
+<circle cx="1065" cy="254" r="5.5" fill="#4FC7BC" stroke="#10161D" stroke-width="2.5"/>
+<circle cx="1065" cy="340" r="5.5" fill="#4FC7BC" stroke="#10161D" stroke-width="2.5"/>
+<rect x="991" y="42" width="148" height="34" rx="17" fill="#4FC7BC" stroke="none" stroke-width="1.5" />
+<text x="1065" y="64" fill="#10161D" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="15" font-weight="600" text-anchor="middle" >valid_at = now</text>
+</svg>

@@ -98,8 +98,9 @@ Before calling a change finished, run what CI runs: `go test -race ./...`, `make
 
 ## Repository
 
-- Work in [chronodb-oss/chronodb](https://github.com/chronodb-oss/chronodb) and branch from its `main`. The Go module path is `github.com/chronodb-oss/chronodb`. The older `chrono-database/chronodb` has unrelated history.
-- Design notes, benchmark archives and the paper draft live in the separate [chronodb-docs](https://github.com/chrono-database/chronodb-docs) repository, usually checked out next to this one.
+- Work in [chronodb-oss/chronodb](https://github.com/chronodb-oss/chronodb) and branch from its `main`. The Go module path is `github.com/chronodb-oss/chronodb`.
+- The paper and the raw benchmark results behind it are in `docs/paper`. Rebuild its figures and PDF with `python3 docs/paper/build.py`.
+- `python3 docs/img/build.py` draws the logo and README images for light and dark pages. Edit the script, not the SVGs.
 - Do not commit `datasets/`, `chronodb-data/`, `tmp/` or secrets.
 - Commit, push and open pull requests only when asked.
 - This repository is public. Keep account names, hosts, credentials and customer details out of it.
