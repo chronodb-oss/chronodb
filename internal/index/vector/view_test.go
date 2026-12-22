@@ -145,3 +145,36 @@ func TestViewsMatchVersionList(t *testing.T) {
 	}
 	verify(loaded, []int64{0})
 }
+
+// The planner prices past-version lookups from Slow, so it must flag exactly the edges that
+// changed after the time asked about.
+func TestAsOfFilterFlagsPastLookups(t *testing.T) {
+	idx := NewTemporalVectorIndex()
+	edge := func(id uint64, commitT, validTo int64) *core.Edge {
+		return &core.Edge{ID: id, Vector: []int8{int8(id), 50, 3}, ValidFrom: 1, ValidTo: validTo, CommitT: commitT}
+	}
+	apply := func(e, prev *core.Edge) {
+		t.Helper()
+		if err := idx.Apply(e, prev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	apply(edge(1, 10, core.CurrentValidTo), nil) // unchanged
+	apply(edge(2, 11, core.CurrentValidTo), nil) // closed later
+	apply(edge(2, 30, 5), edge(2, 11, core.CurrentValidTo))
+	apply(edge(3, 31, core.CurrentValidTo), nil) // written later
+
+	f := filterFor(idx, idx.Graph(), View{ValidAt: 6, AsOf: 20})
+	for id, want := range map[uint64]struct{ match, slow bool }{1: {true, false}, 2: {true, true}, 3: {false, false}} {
+		s, ok := idx.Graph().Slot(id)
+		if !ok {
+			t.Fatalf("edge %d is not indexed", id)
+		}
+		if f.Match(s) != want.match || f.Slow(s) != want.slow {
+			t.Errorf("edge %d: match %v slow %v, want %+v", id, f.Match(s), f.Slow(s), want)
+		}
+	}
+	if filterFor(idx, idx.Graph(), View{ValidAt: 6}).Slow != nil {
+		t.Error("a search of the latest state never looks up past versions")
+	}
+}

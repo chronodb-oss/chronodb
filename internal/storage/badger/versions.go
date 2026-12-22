@@ -359,6 +359,7 @@ func versionRows(txn *bg.Txn, id uint64, limit int) ([]VersionRow, error) {
 	prefix := versionPrefix(id)
 	opts := bg.DefaultIteratorOptions
 	opts.Prefix = prefix
+	opts.PrefetchValues = false
 	it := txn.NewIterator(opts)
 	defer it.Close()
 	for it.Seek(prefix); it.ValidForPrefix(prefix) && len(rows) < limit; it.Next() {
@@ -392,6 +393,7 @@ func walkVersions(txn *bg.Txn, id uint64, fn func(v Version, since int64) bool) 
 	opts := bg.DefaultIteratorOptions
 	opts.Prefix = prefix
 	opts.Reverse = true
+	opts.PrefetchValues = false // usually one row is read; prefetching starts goroutines
 	it := txn.NewIterator(opts)
 	defer it.Close()
 	for it.Seek(EncodeVersionKey(id, -1)); it.ValidForPrefix(prefix); it.Next() {

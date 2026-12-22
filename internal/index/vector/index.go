@@ -38,6 +38,7 @@ const maxIndexedEdgeID = uint64(math.MaxUint32)
 
 type edgeMeta struct {
 	commitT, validFrom, validTo int64
+	firstCommitT                int64 // of the oldest version, so as-of searches can skip later edges
 }
 
 // embedding is a vector in the form the index stores: one of the two is set.
@@ -94,6 +95,15 @@ func (t *TemporalVectorIndex) Graph() *hnsw.Graph { return t.graph }
 // FloatGraph returns the float32 graph, or nil when the index holds SQ8 vectors.
 func (t *TemporalVectorIndex) FloatGraph() *hnsw.FloatGraph { return t.floatG }
 
+// SetVector stores a copy of vec on e in the form this index holds.
+func (t *TemporalVectorIndex) SetVector(e *core.Edge, vec []float32) {
+	if t.floatG != nil {
+		e.Vector, e.VectorFloat = nil, append([]float32(nil), vec...)
+	} else {
+		e.Vector, e.VectorFloat = QuantizeSQ8(vec), nil
+	}
+}
+
 // VectorNodeCount returns the number of edges with a current vector.
 func (t *TemporalVectorIndex) VectorNodeCount() int {
 	t.mu.RLock()
@@ -133,7 +143,10 @@ func (t *TemporalVectorIndex) setMetaLocked(e *core.Edge) {
 	if n := int(s) + 1; n > len(t.meta) {
 		t.meta = append(t.meta, make([]edgeMeta, n-len(t.meta))...)
 	}
-	t.meta[s] = edgeMeta{e.CommitT, e.ValidFrom, e.ValidTo}
+	t.meta[s] = edgeMeta{e.CommitT, e.ValidFrom, e.ValidTo, e.CommitT}
+	if past := t.past[e.ID]; len(past) > 0 {
+		t.meta[s].firstCommitT = min(past[0].commitT, e.CommitT)
+	}
 }
 
 func (t *TemporalVectorIndex) removeNodeLocked(id uint64) {

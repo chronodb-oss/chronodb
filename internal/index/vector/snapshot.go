@@ -1,6 +1,7 @@
 package vector
 
 import (
+	"fmt"
 	"io"
 
 	"github.com/chronodb-oss/chronodb/internal/index/vector/hnsw"
@@ -17,8 +18,9 @@ func (t *TemporalVectorIndex) ExportSnapshot(w io.Writer) error {
 	return t.graph.WriteSnapshot(w)
 }
 
-// ImportSnapshot replaces this index with the graph in r. The snapshot decides vector type,
-// metric, and M, unless it is empty; search and construction beam widths stay as configured.
+// ImportSnapshot replaces this index with the graph in r. The snapshot decides metric and M,
+// unless it is empty; search and construction beam widths stay as configured. A snapshot of
+// another vector type is refused with hnsw.ErrSnapshotFormat.
 //
 // A snapshot only saves rebuilding the graph. It carries no validity and may predate updates
 // and deletes, so callers must apply every current edge, then Retain, before serving searches.
@@ -32,15 +34,25 @@ func (t *TemporalVectorIndex) ImportSnapshot(r io.Reader) error {
 	next := NewTemporalVectorIndexFromConfig(t.cfg)
 	switch {
 	case g != nil && g.Len() > 0:
+		if t.floatG != nil {
+			return wrongType(HNSW_SQ8, HNSW_FLAT)
+		}
 		setBeams(g, t.cfg)
-		next.cfg.Type, next.graph, next.floatG = HNSW_SQ8, g, nil
+		next.graph = g
 		next.meta = make([]edgeMeta, g.Slots())
 	case fg != nil && fg.Len() > 0:
+		if t.floatG == nil {
+			return wrongType(HNSW_FLAT, HNSW_SQ8)
+		}
 		setBeams(fg, t.cfg)
-		next.cfg.Type, next.graph, next.floatG = HNSW_FLAT, nil, fg
+		next.floatG = fg
 		next.meta = make([]edgeMeta, fg.Slots())
 	}
-	t.cfg, t.graph, t.floatG, t.meta = next.cfg, next.graph, next.floatG, next.meta
+	t.graph, t.floatG, t.meta = next.graph, next.floatG, next.meta
 	t.past, t.detached = next.past, next.detached
 	return nil
+}
+
+func wrongType(got, want IndexType) error {
+	return fmt.Errorf("%w: it holds %s vectors but the index is %s", hnsw.ErrSnapshotFormat, got, want)
 }

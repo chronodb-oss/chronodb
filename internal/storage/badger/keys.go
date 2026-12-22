@@ -17,6 +17,8 @@ var (
 	// Attribute / tag index (Step 2)
 	PrefixRegistryTag = []byte("a:") // a:<tagID 4B> -> "key:value" string
 	PrefixKeyName     = []byte("k:") // k:<keyID 4B> -> attribute key name
+	PrefixRelation    = []byte("n:") // n:<relation 2B> -> relation name
+	PrefixMeta        = []byte("m:") // m:<name> -> database-wide setting
 	PrefixBitmap      = []byte("b:") // legacy persisted tag bitmaps; dropped on open
 )
 
@@ -182,6 +184,14 @@ func EncodeKeyNameKey(keyID uint32) []byte {
 func DecodeKeyNameKey(key []byte) uint32 {
 	return binary.BigEndian.Uint32(key[2:])
 }
+
+// EncodeRelationKey returns n:<relation 2B> for the relation dictionary.
+func EncodeRelationKey(id uint16) []byte {
+	return binary.BigEndian.AppendUint16([]byte("n:"), id)
+}
+
+// DecodeRelationKey extracts the relation ID from an n: key.
+func DecodeRelationKey(key []byte) uint16 { return binary.BigEndian.Uint16(key[2:]) }
 
 // EncodeBitmapKey returns b:<tagID 4B> for a Roaring Bitmap of edge IDs.
 func EncodeBitmapKey(tagID uint32) []byte {

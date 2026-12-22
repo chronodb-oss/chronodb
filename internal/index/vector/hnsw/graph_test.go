@@ -416,3 +416,30 @@ func TestConcurrentSearches(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// The planner's estimates must pick the route that measured faster. The cases are SIFT vectors
+// with 1M rows and ef_search 64, timed with both routes forced.
+func TestRouteChoice(t *testing.T) {
+	const rows = 1_000_000
+	for _, c := range []struct {
+		name                                     string
+		dims                                     int
+		candidates, perCandidate, matches, nodes float64
+		walk                                     bool
+	}{
+		{"no filter", 128, rows, matchCost, rows, 1, true},
+		{"now, 5 revisions", 128, rows, matchCost, rows / 5, 0.38, true},
+		{"now, 20 revisions", 128, rows, matchCost, rows / 20, 0.12, true},
+		// Few rows are current, and checking the rest is cheap next to walking past them.
+		{"now, 50 revisions", 128, rows, matchCost, rows / 50, 0.052, false},
+		// As many match, but finding the past version of each makes a scan slower than a walk.
+		{"as_of the past, 50 revisions", 128, rows, matchCost + 0.02*lookupCost, rows / 50, 0.044, true},
+		{"one tenant of 100", 128, rows / 100, lookupCost, rows / 100, 0.01, false},
+		{"one tenant of 3", 128, rows / 3, lookupCost, rows / 3, 0.31, true},
+	} {
+		got := routeCosts(c.dims, 64, c.candidates, c.perCandidate, c.matches, c.nodes)
+		if walk := got.walk < got.scan; walk != c.walk {
+			t.Errorf("%s: walk = %v (walk %.0f, scan %.0f), want %v", c.name, walk, got.walk, got.scan, c.walk)
+		}
+	}
+}

@@ -196,6 +196,9 @@ func (t *TemporalVectorIndex) LoadHistory(id uint64, rows []badger.VersionRow) {
 	}
 	// Applying a current version without a vector has already left its marker here.
 	t.past[id] = append(past, t.past[id]...)
+	if s, ok := t.slotLocked(id); ok {
+		t.meta[s].firstCommitT = min(t.meta[s].firstCommitT, past[0].commitT)
+	}
 }
 
 // Retain drops every indexed edge whose ID is not in keep.
@@ -239,6 +242,9 @@ func filterFor[T hnsw.Elem](t *TemporalVectorIndex, g *hnsw.Index[T], v View) hn
 	f := hnsw.Filter{Match: func(s uint32) bool {
 		m := &t.meta[s]
 		if v.AsOf != 0 && m.commitT > v.AsOf {
+			if m.firstCommitT > v.AsOf {
+				return false
+			}
 			p := t.pastAt(g.Key(s), v.AsOf)
 			return p != nil && !p.detached() && p.matches(v)
 		}
@@ -247,6 +253,13 @@ func filterFor[T hnsw.Elem](t *TemporalVectorIndex, g *hnsw.Index[T], v View) hn
 		}
 		return v.Members == nil || v.Members.Contains(uint32(g.Key(s)))
 	}}
+	if v.AsOf != 0 {
+		// Edges that changed since then need their past version.
+		f.Slow = func(s uint32) bool {
+			m := &t.meta[s]
+			return m.commitT > v.AsOf && m.firstCommitT <= v.AsOf
+		}
+	}
 	if v.AsOf == 0 && v.Members != nil {
 		f.Size = int(v.Members.GetCardinality())
 		f.Within = func(yield func(uint32) bool) {

@@ -5,7 +5,6 @@ import (
 
 	"github.com/chronodb-oss/chronodb/internal/core"
 	"github.com/chronodb-oss/chronodb/internal/engine"
-	"github.com/chronodb-oss/chronodb/internal/index/vector"
 )
 
 // Memory is the high-level SDK over engine.DB + an Embedder.
@@ -39,13 +38,12 @@ func AttributeFilter(mdb *engine.DB, attrs map[string]string) (map[uint32]string
 	return out, nil
 }
 
-// Store embeds text, quantizes to SQ8, interns attributes as tags, and writes a VVE edge.
+// Store embeds text, interns attributes as tags, and writes a VVE edge.
 func (m *Memory) Store(text string, source, target uint64, relation uint16, attrs map[string]string) (uint64, error) {
 	vec, err := m.embedder.Embed(text)
 	if err != nil {
 		return 0, err
 	}
-	qv := vector.QuantizeSQ8(vec)
 
 	var attrIDs []uint32
 	reg := m.db.Registry()
@@ -67,13 +65,13 @@ func (m *Memory) Store(text string, source, target uint64, relation uint16, attr
 		Source:    source,
 		Target:    target,
 		Relation:  relation,
-		Vector:    qv,
 		CommitT:   commitT,
 		ValidFrom: core.NowValidTime(),
 		ValidTo:   core.CurrentValidTo,
 		AttrIDs:   attrIDs,
 		Payload:   []byte(text),
 	}
+	m.db.Indexer().Vectors().SetVector(e, vec)
 	if err := m.db.Executor().AddEdge(e); err != nil {
 		return 0, err
 	}

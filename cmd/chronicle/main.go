@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/chronodb-oss/chronodb/internal/core"
+	"github.com/chronodb-oss/chronodb/internal/index/attribute"
 	"github.com/chronodb-oss/chronodb/internal/index/graph"
 	"github.com/chronodb-oss/chronodb/internal/storage/badger"
 )
@@ -59,6 +60,12 @@ outer:
 		}
 	}()
 
+	reg := attribute.NewRegistry(store)
+	if err := reg.Hydrate(); err != nil {
+		fmt.Fprintf(os.Stderr, "read dictionaries: %v\n", err)
+		return 1
+	}
+
 	switch args[0] {
 	case "inspect":
 		if len(args) != 2 {
@@ -70,7 +77,7 @@ outer:
 			fmt.Fprintf(os.Stderr, "edge ID: %v\n", err)
 			return 2
 		}
-		if err := cmdInspect(store, id); err != nil {
+		if err := cmdInspect(store, reg, id); err != nil {
 			fmt.Fprintf(os.Stderr, "%v\n", err)
 			return 1
 		}
@@ -99,7 +106,7 @@ outer:
 			fmt.Fprintf(os.Stderr, "node ID: %v\n", err)
 			return 2
 		}
-		if err := cmdGraph(store, nid); err != nil {
+		if err := cmdGraph(store, reg, nid); err != nil {
 			fmt.Fprintf(os.Stderr, "%v\n", err)
 			return 1
 		}
@@ -120,7 +127,7 @@ Usage:
 `)
 }
 
-func cmdInspect(store *badger.Store, id uint64) error {
+func cmdInspect(store *badger.Store, reg *attribute.Registry, id uint64) error {
 	e, err := store.GetEdge(id)
 	if err != nil {
 		return err
@@ -128,7 +135,7 @@ func cmdInspect(store *badger.Store, id uint64) error {
 	fmt.Printf("Edge ID:      %d\n", e.ID)
 	fmt.Printf("Source:       %d\n", e.Source)
 	fmt.Printf("Target:       %d\n", e.Target)
-	fmt.Printf("Relation:     %d\n", e.Relation)
+	fmt.Printf("Relation:     %s\n", relationLabel(reg, e.Relation))
 	fmt.Printf("CommitT:      %d (%s)\n", e.CommitT, time.Unix(0, e.CommitT).UTC().Format(time.RFC3339Nano))
 	fmt.Printf("ValidFrom:    %d (%s)\n", e.ValidFrom, validTime(e.ValidFrom).Format(time.RFC3339))
 	validToStr := fmt.Sprintf("%d (%s, exclusive)", e.ValidTo, validTime(e.ValidTo).Format(time.RFC3339))
@@ -136,13 +143,32 @@ func cmdInspect(store *badger.Store, id uint64) error {
 		validToStr = "current (MaxInt64)"
 	}
 	fmt.Printf("ValidTo:      %s\n", validToStr)
-	fmt.Printf("AttrIDs:      %v\n", e.AttrIDs)
-	fmt.Printf("Vector len:   %d\n", len(e.Vector))
-	if len(e.Vector) > 0 && len(e.Vector) <= 32 {
-		fmt.Printf("Vector:       %v\n", e.Vector)
+	tags := make([]string, len(e.AttrIDs))
+	for i, id := range e.AttrIDs {
+		tags[i], _ = reg.ResolveTag(id)
+	}
+	fmt.Printf("Tags:         %q\n", tags)
+	if len(e.VectorFloat) > 0 {
+		printVector("float32", e.VectorFloat)
+	} else {
+		printVector("sq8", e.Vector)
 	}
 	fmt.Printf("Payload (%d bytes): %s\n", len(e.Payload), summarizePayload(e.Payload))
 	return nil
+}
+
+func printVector[T int8 | float32](typ string, v []T) {
+	fmt.Printf("Vector len:   %d (%s)\n", len(v), typ)
+	if len(v) > 0 && len(v) <= 32 {
+		fmt.Printf("Vector:       %v\n", v)
+	}
+}
+
+func relationLabel(reg *attribute.Registry, id uint16) string {
+	if id == 0 {
+		return "(none)"
+	}
+	return fmt.Sprintf("%q", reg.RelationName(id))
 }
 
 func summarizePayload(p []byte) string {
@@ -216,6 +242,12 @@ func decodeKeyHuman(key []byte) string {
 		if len(key) >= 6 {
 			return fmt.Sprintf("k:keyID=%d", badger.DecodeKeyNameKey(key))
 		}
+	case "n:":
+		if len(key) >= 4 {
+			return fmt.Sprintf("n:relation=%d", badger.DecodeRelationKey(key))
+		}
+	case "m:":
+		return string(key)
 	case "b:":
 		if len(key) >= 6 {
 			return fmt.Sprintf("b:tagID=%d", badger.DecodeBitmapKey(key))
@@ -224,7 +256,7 @@ func decodeKeyHuman(key []byte) string {
 	return p + "…"
 }
 
-func cmdGraph(store *badger.Store, nodeID uint64) error {
+func cmdGraph(store *badger.Store, reg *attribute.Registry, nodeID uint64) error {
 	eng := graph.NewEngine(store)
 	validAt := core.NowValidTime()
 
@@ -234,7 +266,7 @@ func cmdGraph(store *badger.Store, nodeID uint64) error {
 	fwd := eng.ForwardIter(nodeID, validAt, 0)
 	for fwd.Next() {
 		e := fwd.Edge()
-		fmt.Printf("    -> %d  rel=%d  valid [%s .. %s]\n", e.Target, e.Relation,
+		fmt.Printf("    -> %d  rel=%s  valid [%s .. %s]\n", e.Target, relationLabel(reg, e.Relation),
 			validTime(e.ValidFrom).Format(time.DateOnly),
 			validToLabel(e.ValidTo))
 	}
@@ -250,7 +282,7 @@ func cmdGraph(store *badger.Store, nodeID uint64) error {
 	rev := eng.ReverseIter(nodeID, validAt, 0)
 	for rev.Next() {
 		e := rev.Edge()
-		fmt.Printf("    <- %d  rel=%d  valid [%s .. %s]\n", e.Source, e.Relation,
+		fmt.Printf("    <- %d  rel=%s  valid [%s .. %s]\n", e.Source, relationLabel(reg, e.Relation),
 			validTime(e.ValidFrom).Format(time.DateOnly),
 			validToLabel(e.ValidTo))
 	}

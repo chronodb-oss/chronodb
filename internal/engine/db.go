@@ -32,23 +32,38 @@ type DB struct {
 	idx   *index.CompositeIndexer
 	ids   *IDGen
 	dir   string
+	typ   vector.IndexType
 }
+
+// VectorType returns how this database stores vectors.
+func (db *DB) VectorType() vector.IndexType { return db.typ }
 
 // Open opens or creates a database at dir, hydrates the registry and vector index,
-// and seeds the monotonic ID generator from the max existing edge ID.
+// and seeds the monotonic ID generator from the max existing edge ID. It keeps the vector type
+// the database already uses; a new one uses SQ8.
 func Open(dir string) (*DB, error) {
-	return OpenWithConfig(dir, vector.DefaultConfig())
+	return open(dir, vector.DefaultConfig(), nil, badger.DefaultOpenOptions())
 }
 
-// OpenWithConfig opens or creates a database using the given vector index configuration.
+// OpenWithConfig opens or creates a database using the given vector index configuration. It
+// returns ErrVectorType if the database holds vectors of a type other than cfg.Type.
 func OpenWithConfig(dir string, cfg vector.IndexConfig) (*DB, error) {
 	return OpenWithConfigAndStore(dir, cfg, badger.DefaultOpenOptions())
 }
 
 // OpenWithConfigAndStore opens a database with explicit Badger store options (e.g. SyncWrites: false for benchmarks).
 func OpenWithConfigAndStore(dir string, cfg vector.IndexConfig, st badger.OpenOptions) (*DB, error) {
+	return open(dir, cfg, &cfg.Type, st)
+}
+
+// open opens dir with cfg, except that typ decides the vector type (see resolveVectorType).
+func open(dir string, cfg vector.IndexConfig, typ *vector.IndexType, st badger.OpenOptions) (*DB, error) {
 	store, err := badger.OpenWithOptions(dir, st)
 	if err != nil {
+		return nil, fmt.Errorf("engine open: %w", err)
+	}
+	if cfg.Type, err = resolveVectorType(store, typ); err != nil {
+		_ = store.Close()
 		return nil, fmt.Errorf("engine open: %w", err)
 	}
 	reg := attribute.NewRegistry(store)
@@ -78,6 +93,7 @@ func OpenWithConfigAndStore(dir string, cfg vector.IndexConfig, st badger.OpenOp
 		idx:   idx,
 		ids:   NewIDGen(ids),
 		dir:   dir,
+		typ:   cfg.Type,
 	}, nil
 }
 

@@ -81,6 +81,7 @@ func (c *CompositeIndexer) Load(snapshot io.Reader) ([]uint64, error) {
 		ids = append(ids, e.ID)
 		live.Add(uint32(e.ID))
 		last = max(last, e.CommitT)
+		c.reg.NoteRelation(e.Relation)
 		if err := bitmaps.Apply(e, nil); err != nil {
 			return err
 		}
@@ -98,6 +99,11 @@ func (c *CompositeIndexer) Load(snapshot io.Reader) ([]uint64, error) {
 			ids = append(ids, id)
 		}
 		last = max(last, rows[len(rows)-1].CommitT)
+		for _, r := range rows {
+			if r.Edge != nil {
+				c.reg.NoteRelation(r.Edge.Relation)
+			}
+		}
 		vecs.LoadHistory(id, rows)
 		return nil
 	})
@@ -145,6 +151,7 @@ func (c *CompositeIndexer) IngestBatch(edges []*core.Edge) error {
 func (c *CompositeIndexer) applyLocked(edges, prevs []*core.Edge) error {
 	vecs, bitmaps := c.Vectors(), c.Bitmaps()
 	for i, e := range edges {
+		c.reg.NoteRelation(e.Relation)
 		if err := vecs.Apply(e, prevs[i]); err != nil {
 			return err
 		}
@@ -285,20 +292,19 @@ func (c *CompositeIndexer) Vectors() *vector.TemporalVectorIndex { return c.vect
 // VectorSearch runs fused attribute (bitmap) + temporal + HNSW vector search over the latest
 // state. Pass nil or empty attrFilter to skip attribute filtering.
 func (c *CompositeIndexer) VectorSearch(q []float32, k int, validAt int64, attrFilter map[uint32]string) ([]vector.SearchResult, error) {
-	return c.VectorSearchAsOf(q, k, validAt, 0, attrFilter)
+	tags, ok := c.Bitmaps().TagIDs(attrFilter)
+	if !ok {
+		return nil, nil
+	}
+	return c.VectorSearchAsOf(q, k, validAt, 0, tags)
 }
 
-// VectorSearchAsOf is VectorSearch over the state at transaction time asOf (Unix nanoseconds;
-// 0 means the latest). Call Settle(asOf) first.
-func (c *CompositeIndexer) VectorSearchAsOf(q []float32, k int, validAt, asOf int64, attrFilter map[uint32]string) ([]vector.SearchResult, error) {
+// VectorSearchAsOf returns the k nearest edges that carry every tag, in the state at transaction
+// time asOf (Unix nanoseconds; 0 means the latest). Call Settle(asOf) first.
+func (c *CompositeIndexer) VectorSearchAsOf(q []float32, k int, validAt, asOf int64, tags []uint32) ([]vector.SearchResult, error) {
 	v := vector.View{ValidAt: validAt, AsOf: asOf}
-	if len(attrFilter) > 0 {
-		bitmaps := c.Bitmaps()
-		tags, ok := bitmaps.TagIDs(attrFilter)
-		if !ok {
-			return nil, nil
-		}
-		v.Tags, v.Members = tags, bitmaps.Members(tags)
+	if len(tags) > 0 {
+		v.Tags, v.Members = tags, c.Bitmaps().Members(tags)
 	}
 	return c.Vectors().SearchView(q, k, v)
 }

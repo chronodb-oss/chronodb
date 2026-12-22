@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +20,8 @@ import (
 	"github.com/chronodb-oss/chronodb/internal/core"
 	"github.com/chronodb-oss/chronodb/internal/engine"
 	"github.com/chronodb-oss/chronodb/internal/index"
+	"github.com/chronodb-oss/chronodb/internal/index/attribute"
+	"github.com/chronodb-oss/chronodb/internal/index/graph"
 	"github.com/chronodb-oss/chronodb/internal/index/vector"
 	"github.com/chronodb-oss/chronodb/internal/index/vector/hnsw"
 	"github.com/chronodb-oss/chronodb/internal/storage/badger"
@@ -39,6 +42,17 @@ const (
 	MaxIngestBufferedBytes = 64 << 20 // 64 MiB
 	// MaxNeighborNodes caps GetNeighbors result size.
 	MaxNeighborNodes = 4_096
+
+	// tagOverhead is roughly what a buffered tag costs beyond its text.
+	tagOverhead = 96
+
+	// Limits on graph walks.
+	MaxTraverseDepth     = 10
+	MaxTraverseStarts    = 10_000
+	defaultTraverseLimit = 1_000
+	MaxTraverseLimit     = 10_000
+	// maxWalkBytes keeps a response under the 4 MiB that gRPC clients accept by default.
+	maxWalkBytes = 3 << 20
 )
 
 // Service implements ChronoDB gRPC endpoints backed by engine.DB.
@@ -99,6 +113,8 @@ func (s *Service) Ingest(stream chronodbv1.ChronoDBService_IngestServer) error {
 	now := time.Now().Unix()
 	edges := make([]*core.Edge, 0, 1024)
 	ids := make([]uint64, 0, 1024)
+	var tags [][]*chronodbv1.Tag // by edge
+	tagged := false
 	var buffered int
 	for {
 		req, err := stream.Recv()
@@ -115,7 +131,13 @@ func (s *Service) Ingest(stream chronodbv1.ChronoDBService_IngestServer) error {
 			if wantDims > 0 && len(in.Vector) != wantDims {
 				return status.Errorf(codes.InvalidArgument, "edge vector dimension mismatch: got=%d want=%d", len(in.Vector), wantDims)
 			}
+			if err := checkVector("edge vector", in.Vector); err != nil {
+				return err
+			}
 			edgeBytes := len(in.Vector)*4 + len(in.Payload)
+			for _, t := range in.Tags {
+				edgeBytes += len(t.GetKey()) + len(t.GetValue()) + tagOverhead
+			}
 			if buffered+edgeBytes > MaxIngestBufferedBytes {
 				return status.Errorf(codes.ResourceExhausted, "ingest stream exceeds %d byte buffer limit; split into smaller requests", MaxIngestBufferedBytes)
 			}
@@ -130,6 +152,10 @@ func (s *Service) Ingest(stream chronodbv1.ChronoDBService_IngestServer) error {
 				}
 			} else {
 				s.db.ObserveEdgeID(id)
+			}
+			relation, err := s.db.Registry().InternRelation(in.GetRelation())
+			if err != nil {
+				return dictionaryError(err)
 			}
 			validFrom := in.ValidFrom
 			if validFrom == 0 {
@@ -151,19 +177,30 @@ func (s *Service) Ingest(stream chronodbv1.ChronoDBService_IngestServer) error {
 				ID:        id,
 				Source:    fromNode,
 				Target:    toNode,
-				Relation:  relationID(in.GetRelation()),
+				Relation:  relation,
 				ValidFrom: validFrom,
 				ValidTo:   validTo,
 				Payload:   append([]byte(nil), in.Payload...),
 			}
-			s.setVector(e, in.Vector)
+			s.db.Indexer().Vectors().SetVector(e, in.Vector)
 			edges = append(edges, e)
 			ids = append(ids, id)
+			tags = append(tags, in.Tags)
+			tagged = tagged || len(in.Tags) > 0
 			buffered += edgeBytes
 		}
 	}
 	if len(edges) == 0 {
 		return stream.SendAndClose(&chronodbv1.IngestResponse{})
+	}
+	if tagged {
+		tagIDs, err := s.internTags(tags)
+		if err != nil {
+			return err
+		}
+		for i, e := range edges {
+			e.AttrIDs = tagIDs[i]
+		}
 	}
 	if err := s.db.Executor().IngestBatch(edges); err != nil {
 		return err
@@ -171,20 +208,23 @@ func (s *Service) Ingest(stream chronodbv1.ChronoDBService_IngestServer) error {
 	return stream.SendAndClose(&chronodbv1.IngestResponse{Ids: ids})
 }
 
-// setVector stores vec on e in the form the vector index uses.
-func (s *Service) setVector(e *core.Edge, vec []float32) {
-	if s.db.Indexer().Vectors().FloatGraph() != nil {
-		e.VectorFloat = append([]float32(nil), vec...)
-	} else {
-		e.Vector = vector.QuantizeSQ8(vec)
+// checkVector rejects vectors that have no usable distance to others: NaN, infinities, and
+// values too large to square. One of them in a float32 graph would mislead searches for the rest.
+func checkVector(what string, vec []float32) error {
+	var sum float32
+	for _, v := range vec {
+		sum += v * v
 	}
+	if f := float64(sum); math.IsNaN(f) || math.IsInf(f, 0) {
+		return status.Errorf(codes.InvalidArgument, "%s must hold finite numbers of reasonable size", what)
+	}
+	return nil
 }
 
 // MaxSearchK caps k-NN result size to bound memory (HNSW buffers scale with k).
 const MaxSearchK = 10_000
 
 func (s *Service) Search(ctx context.Context, req *chronodbv1.SearchRequest) (*chronodbv1.SearchResponse, error) {
-	_ = ctx
 	if req == nil {
 		return &chronodbv1.SearchResponse{}, nil
 	}
@@ -197,6 +237,9 @@ func (s *Service) Search(ctx context.Context, req *chronodbv1.SearchRequest) (*c
 	if wantDims := s.db.Indexer().Vectors().ExpectedDims(); wantDims > 0 && len(req.QueryVector) != wantDims {
 		return nil, status.Errorf(codes.InvalidArgument, "query_vector dimension mismatch: got=%d want=%d", len(req.QueryVector), wantDims)
 	}
+	if err := checkVector("query_vector", req.QueryVector); err != nil {
+		return nil, err
+	}
 	if req.K > MaxSearchK {
 		return nil, status.Errorf(codes.InvalidArgument, "k %d exceeds max supported %d", req.K, MaxSearchK)
 	}
@@ -205,10 +248,31 @@ func (s *Service) Search(ctx context.Context, req *chronodbv1.SearchRequest) (*c
 		validAt = time.Now().Unix()
 	}
 
+	if req.ExpandDepth > engine.MaxGraphExpandDepth {
+		return nil, status.Errorf(codes.InvalidArgument, "expand_depth %d exceeds max supported %d", req.ExpandDepth, engine.MaxGraphExpandDepth)
+	}
+	if err := s.settle(req.AsOf); err != nil {
+		return nil, err
+	}
+	tags := make([]uint32, 0, len(req.Tags))
+	known := true
+	for _, t := range req.Tags {
+		if err := attribute.CheckTagKey(t.GetKey()); err != nil {
+			return nil, dictionaryError(err)
+		}
+		id, ok := s.db.Registry().TagID(attribute.Tag{Key: t.GetKey(), Value: t.GetValue()})
+		known = known && ok
+		tags = append(tags, id)
+	}
+	if !known {
+		return &chronodbv1.SearchResponse{}, nil // no edge has ever carried one of them
+	}
+
 	res, err := s.db.Executor().ExecuteSearch(req.QueryVector, engine.QueryOptions{
 		K:       int(req.K),
 		ValidAt: validAt,
 		AsOf:    req.GetAsOf(),
+		Tags:    distinct(tags),
 	})
 	if errors.Is(err, index.ErrFutureAsOf) {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
@@ -218,7 +282,11 @@ func (s *Service) Search(ctx context.Context, req *chronodbv1.SearchRequest) (*c
 	}
 
 	out := make([]*chronodbv1.SearchResult, 0, len(res.Hits))
+	var ends []uint64
 	for _, h := range res.Hits {
+		if !withoutEndpoints(h.Edge) {
+			ends = append(ends, h.Edge.Source, h.Edge.Target)
+		}
 		out = append(out, &chronodbv1.SearchResult{
 			Id:        h.Edge.ID,
 			Distance:  h.Distance,
@@ -226,9 +294,126 @@ func (s *Service) Search(ctx context.Context, req *chronodbv1.SearchRequest) (*c
 			ValidFrom: h.Edge.ValidFrom,
 			ValidTo:   h.Edge.ValidTo,
 			CommitT:   h.Edge.CommitT,
+			Relation:  s.db.Registry().RelationName(h.Edge.Relation),
+			FromNode:  h.Edge.Source,
+			ToNode:    h.Edge.Target,
+			Tags:      s.tagsToProto(h.Edge.AttrIDs),
 		})
 	}
-	return &chronodbv1.SearchResponse{Results: out}, nil
+	resp := &chronodbv1.SearchResponse{Results: out}
+	if req.ExpandDepth > 0 && len(ends) > 0 {
+		resp.Expanded, resp.ExpandedTruncated, err = s.walk(ctx, req.GetAsOf(), graph.WalkOptions{
+			Start:   ends,
+			Depth:   int(req.ExpandDepth),
+			ValidAt: validAt,
+		}, defaultTraverseLimit, maxWalkBytes-proto.Size(resp), s.edgeToProtoNoVector)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return resp, nil
+}
+
+// Traverse walks the property graph breadth first.
+func (s *Service) Traverse(ctx context.Context, req *chronodbv1.TraverseRequest) (*chronodbv1.TraverseResponse, error) {
+	switch {
+	case len(req.GetStartNodes()) == 0 || slices.Contains(req.GetStartNodes(), 0):
+		return nil, status.Error(codes.InvalidArgument, "start_nodes must hold at least one node id, and no zeros")
+	case len(req.StartNodes) > MaxTraverseStarts:
+		return nil, status.Errorf(codes.InvalidArgument, "%d start_nodes exceed max supported %d", len(req.StartNodes), MaxTraverseStarts)
+	case req.Depth > MaxTraverseDepth:
+		return nil, status.Errorf(codes.InvalidArgument, "depth %d exceeds max supported %d", req.Depth, MaxTraverseDepth)
+	case req.Limit > MaxTraverseLimit:
+		return nil, status.Errorf(codes.InvalidArgument, "limit %d exceeds max supported %d", req.Limit, MaxTraverseLimit)
+	case req.AsOf < 0:
+		return nil, status.Error(codes.InvalidArgument, "as_of must not be negative")
+	}
+	if err := s.settle(req.AsOf); err != nil {
+		return nil, err
+	}
+	o := graph.WalkOptions{Start: req.StartNodes, Depth: max(int(req.Depth), 1), ValidAt: req.ValidAt}
+	if o.ValidAt == 0 {
+		o.ValidAt = time.Now().Unix()
+	}
+	switch req.Direction {
+	case chronodbv1.Direction_DIRECTION_OUT:
+		o.Direction = graph.Outgoing
+	case chronodbv1.Direction_DIRECTION_IN:
+		o.Direction = graph.Incoming
+	case chronodbv1.Direction_DIRECTION_BOTH:
+		o.Direction = graph.Both
+	default:
+		return nil, status.Errorf(codes.InvalidArgument, "unknown direction %d", req.Direction)
+	}
+	for _, name := range req.Relations {
+		if name == "" {
+			return nil, status.Error(codes.InvalidArgument, "relations must not contain an empty name")
+		}
+		if id, ok := s.db.Registry().RelationID(name); ok && id != 0 {
+			o.Relations = append(o.Relations, id)
+		}
+	}
+	if len(req.Relations) > 0 && len(o.Relations) == 0 {
+		return &chronodbv1.TraverseResponse{}, nil // no edge has any of them
+	}
+	limit := int(req.Limit)
+	if limit == 0 {
+		limit = defaultTraverseLimit
+	}
+	convert := s.edgeToProtoNoVector
+	if req.IncludeVectors {
+		convert = s.edgeToProto
+	}
+	edges, truncated, err := s.walk(ctx, req.AsOf, o, limit, maxWalkBytes, convert)
+	if err != nil {
+		return nil, err
+	}
+	return &chronodbv1.TraverseResponse{Edges: edges, Truncated: truncated}, nil
+}
+
+// settle rejects an as_of in the future and waits until the state at as_of is final.
+func (s *Service) settle(asOf int64) error {
+	if asOf == 0 {
+		return nil
+	}
+	if err := s.db.Indexer().Settle(asOf); err != nil {
+		return edgeError("as_of", err)
+	}
+	return nil
+}
+
+// withoutEndpoints reports whether e was stored without from_node and to_node. Such an edge points
+// from its own ID to itself, which says nothing about the node that happens to have that number.
+func withoutEndpoints(e *core.Edge) bool { return e.Source == e.ID && e.Target == e.ID }
+
+// walk collects up to limit edges, and about maxBytes of them, from a graph walk. It skips edges
+// that were stored without endpoints.
+func (s *Service) walk(ctx context.Context, asOf int64, o graph.WalkOptions, limit, maxBytes int, convert func(*core.Edge) *chronodbv1.Edge) (out []*chronodbv1.TraversedEdge, truncated bool, err error) {
+	err = s.db.Executor().Walk(ctx, asOf, o, func(e *core.Edge, hop int) (bool, error) {
+		if withoutEndpoints(e) {
+			return true, nil
+		}
+		te := &chronodbv1.TraversedEdge{Edge: convert(e), Hop: uint32(hop)}
+		maxBytes -= proto.Size(te) + 8 // framing
+		if len(out) == limit || maxBytes < 0 {
+			truncated = true
+			return false, nil
+		}
+		out = append(out, te)
+		return true, nil
+	})
+	if ctx.Err() != nil {
+		return nil, false, status.FromContextError(ctx.Err()).Err()
+	}
+	if err != nil {
+		return nil, false, edgeError("walk graph", err)
+	}
+	return out, truncated, nil
+}
+
+// distinct returns the sorted IDs without repeats, or nil if there are none.
+func distinct(ids []uint32) []uint32 {
+	return slices.Compact(slices.Sorted(slices.Values(ids)))
 }
 
 func (s *Service) Delete(ctx context.Context, req *chronodbv1.DeleteRequest) (*chronodbv1.DeleteResponse, error) {
@@ -276,7 +461,7 @@ func (s *Service) GetEdge(ctx context.Context, req *chronodbv1.GetEdgeRequest) (
 	if req.ValidAt > 0 && !e.IsValidAt(req.ValidAt) {
 		return nil, status.Error(codes.NotFound, "edge not valid at requested timestamp")
 	}
-	return &chronodbv1.GetEdgeResponse{Edge: coreEdgeToProto(e)}, nil
+	return &chronodbv1.GetEdgeResponse{Edge: s.edgeToProto(e)}, nil
 }
 
 func (s *Service) ListEdges(ctx context.Context, req *chronodbv1.ListEdgesRequest) (*chronodbv1.ListEdgesResponse, error) {
@@ -310,7 +495,7 @@ func (s *Service) ListEdges(ctx context.Context, req *chronodbv1.ListEdgesReques
 			return nil
 		}
 		seen++
-		out = append(out, coreEdgeToProto(e))
+		out = append(out, s.edgeToProto(e))
 		if len(out) >= limit {
 			return io.EOF
 		}
@@ -356,9 +541,20 @@ func (s *Service) SupersedeEdge(ctx context.Context, req *chronodbv1.SupersedeEd
 	if want := s.db.Indexer().Vectors().ExpectedDims(); want > 0 && len(in.Vector) != want {
 		return nil, status.Errorf(codes.InvalidArgument, "successor vector dimension mismatch: got=%d want=%d", len(in.Vector), want)
 	}
+	if err := checkVector("successor vector", in.Vector); err != nil {
+		return nil, err
+	}
 	at := req.GetAt()
 	if at == 0 {
 		at = time.Now().Unix()
+	}
+	relation, err := s.db.Registry().InternRelation(in.Relation)
+	if err != nil {
+		return nil, dictionaryError(err)
+	}
+	tags, err := s.internTags([][]*chronodbv1.Tag{in.Tags})
+	if err != nil {
+		return nil, err
 	}
 	id := s.db.NextEdgeID()
 	if id == 0 {
@@ -381,9 +577,12 @@ func (s *Service) SupersedeEdge(ctx context.Context, req *chronodbv1.SupersedeEd
 			e.Target = in.ToNode
 		}
 		if in.Relation != "" {
-			e.Relation = relationID(in.Relation)
+			e.Relation = relation
 		}
-		s.setVector(e, in.Vector)
+		if len(in.Tags) > 0 {
+			e.AttrIDs = tags[0]
+		}
+		s.db.Indexer().Vectors().SetVector(e, in.Vector)
 		return e
 	})
 	if next == nil {
@@ -613,7 +812,7 @@ func (s *Service) GetHistory(ctx context.Context, req *chronodbv1.GetHistoryRequ
 	}
 	out := make([]*chronodbv1.Edge, len(versions))
 	for i, v := range versions {
-		out[i] = coreEdgeToProto(v.Edge)
+		out[i] = s.edgeToProto(v.Edge)
 		out[i].SupersededT = v.SupersededT
 	}
 	return &chronodbv1.GetHistoryResponse{Versions: out}, nil
@@ -650,7 +849,7 @@ func (s *Service) GetNeighbors(ctx context.Context, req *chronodbv1.GetNeighbors
 			}
 			return nil, err
 		}
-		nodes = append(nodes, coreEdgeToProto(e))
+		nodes = append(nodes, s.edgeToProto(e))
 	}
 	outLinks := make([]*chronodbv1.GraphEdge, 0, len(links))
 	for _, L := range links {
@@ -727,7 +926,7 @@ func (s *Service) StreamProjection(req *chronodbv1.StreamProjectionRequest, stre
 			Id:    e.ID,
 			X:     v[0],
 			Y:     0,
-			Label: fmt.Sprintf("%d", e.Relation),
+			Label: s.db.Registry().RelationName(e.Relation),
 		}
 		if len(v) > 1 {
 			p.Y = v[1]
@@ -886,7 +1085,7 @@ func (s *Service) GetStats(ctx context.Context, req *chronodbv1.GetStatsRequest)
 	}
 	rel := make(map[string]uint64, len(hist))
 	for k, v := range hist {
-		rel[fmt.Sprintf("%d", k)] = v
+		rel[s.db.Registry().RelationName(k)] = v
 	}
 	var layers uint32
 	if g := s.db.Indexer().Vectors().Graph(); g != nil {

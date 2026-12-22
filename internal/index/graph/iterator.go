@@ -1,7 +1,10 @@
 package graph
 
 import (
+	"context"
+	"encoding/binary"
 	"errors"
+	"slices"
 
 	"github.com/chronodb-oss/chronodb/internal/core"
 	"github.com/chronodb-oss/chronodb/internal/storage/badger"
@@ -22,25 +25,27 @@ const NoTemporalFilter int64 = -1
 // adjacencyIter yields the edges on one side of a node.
 //
 // Filtering strategy (eliminates unnecessary edge blob loads):
-//  1. Relation is decoded from the key alone.
+//  1. Relation is part of the key prefix, so other relations are never read.
 //  2. For current reads, validity is decoded from the 24-byte index value
 //     (EdgeID+ValidFrom+ValidTo). As-of reads skip this step, since the indexed window belongs
 //     to the current version.
 //  3. Only then is the edge loaded, at the requested version.
 type adjacencyIter struct {
 	store    *badger.Store
-	prefixes [][]byte // key families to scan, in order
+	prefixes [][]byte // key ranges to scan, in order
 	reverse  bool
 	validAt  int64
-	asOf     int64  // transaction time; 0 = latest
-	relation uint16 // 0 = any relation
+	asOf     int64 // transaction time; 0 = latest
 
-	txn    *bg.Txn
-	it     *bg.Iterator
-	seen   map[uint64]struct{} // as-of only: an edge can appear in both families
-	cur    *core.Edge
-	err    error
-	closed bool
+	ctx      context.Context // nil = never canceled
+	steps    int
+	txn      *bg.Txn
+	borrowed bool // txn belongs to the caller
+	it       *bg.Iterator
+	seen     map[uint64]struct{} // as-of only: an edge can appear in both families
+	cur      *core.Edge
+	err      error
+	closed   bool
 }
 
 // NewForwardIterator creates an iterator over outgoing edges from source.
@@ -55,16 +60,29 @@ func NewReverseIterator(store *badger.Store, target uint64, validAt int64, relat
 	return newAdjacencyIter(store, target, true, validAt, 0, relation)
 }
 
-func newAdjacencyIter(store *badger.Store, node uint64, reverse bool, validAt, asOf int64, relation uint16) EdgeIterator {
-	a := &adjacencyIter{store: store, reverse: reverse, validAt: validAt, asOf: asOf, relation: relation}
+// newAdjacencyIter yields edges with any of the given relations. None, or a 0 among them, means
+// every relation.
+func newAdjacencyIter(store *badger.Store, node uint64, reverse bool, validAt, asOf int64, relations ...uint16) *adjacencyIter {
+	a := &adjacencyIter{store: store, reverse: reverse, validAt: validAt, asOf: asOf}
 	current, past := badger.PrefixGraph, badger.PrefixPastGraph
 	if reverse {
 		current, past = badger.PrefixReverseGraph, badger.PrefixPastReverseGraph
 	}
-	a.prefixes = [][]byte{badger.AdjacencyPrefix(current, node)}
+	families := [][]byte{current}
 	if asOf != 0 {
-		a.prefixes = append(a.prefixes, badger.AdjacencyPrefix(past, node))
+		families = append(families, past)
 		a.seen = make(map[uint64]struct{})
+	}
+	relations = slices.Compact(slices.Sorted(slices.Values(relations)))
+	for _, family := range families {
+		prefix := badger.AdjacencyPrefix(family, node)
+		if len(relations) == 0 || slices.Contains(relations, 0) {
+			a.prefixes = append(a.prefixes, prefix)
+			continue
+		}
+		for _, rel := range relations {
+			a.prefixes = append(a.prefixes, binary.BigEndian.AppendUint16(slices.Clip(prefix), rel))
+		}
 	}
 	return a
 }
@@ -79,6 +97,7 @@ func (a *adjacencyIter) seek() bool {
 			}
 			opts := bg.DefaultIteratorOptions
 			opts.Prefix = prefix
+			opts.PrefetchValues = false // values are 24 bytes, stored with the keys
 			a.it = a.txn.NewIterator(opts)
 			a.it.Seek(prefix)
 		}
@@ -97,6 +116,10 @@ func (a *adjacencyIter) Next() bool {
 		return false
 	}
 	for a.seek() {
+		if a.steps++; a.ctx != nil && a.steps%256 == 0 && a.ctx.Err() != nil {
+			a.err = a.ctx.Err()
+			return false
+		}
 		// Badger reuses items, so finish with this one before advancing.
 		e, err := a.load(a.it.Item())
 		if err != nil {
@@ -115,9 +138,6 @@ func (a *adjacencyIter) Next() bool {
 // load returns the edge behind one index entry, or nil if it does not match.
 func (a *adjacencyIter) load(item *bg.Item) (*core.Edge, error) {
 	near, rel, far := badger.DecodeGraphKey(item.Key()) // r: keys share the layout
-	if a.relation != 0 && rel != a.relation {
-		return nil, nil
-	}
 	if a.asOf != 0 {
 		return a.loadAsOf(badger.DecodeGraphEdgeID(item.Key()), near, rel, far)
 	}
@@ -180,7 +200,7 @@ func (a *adjacencyIter) Close() error {
 	if a.it != nil {
 		a.it.Close()
 	}
-	if a.txn != nil {
+	if a.txn != nil && !a.borrowed {
 		a.txn.Discard()
 	}
 	return nil

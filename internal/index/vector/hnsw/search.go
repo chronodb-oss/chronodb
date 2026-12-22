@@ -136,15 +136,23 @@ type Filter struct {
 	// is about how many it yields. It lets a scan skip the rest of the index.
 	Within iter.Seq[uint32]
 	Size   int
+	// Slow, if set, reports whether Match has to look a slot's item up elsewhere to decide.
+	// It only informs the choice of route.
+	Slow func(slot uint32) bool
 }
 
-// Relative costs, measured with 128-dimensional vectors. The unit is one distance computed by
-// a scan, which reads memory in order; a walk jumps around, so its distances cost more.
+// Costs, roughly in nanoseconds. Only their ratios matter. They were fitted to timings of both
+// routes on x86, with SQ8 and float32 vectors of 128 to 768 dimensions and 1 to 50 revisions of
+// each fact. A distance costs distBase plus distPerDim per dimension when a scan reads vectors
+// in order; a walk reads them from scattered places, which adds jumpCost. A filter check costs
+// the same whatever the dimensions, so it matters less next to a distance as vectors grow.
 const (
-	walkDistCost    = 2.0
-	linksPerStep    = 14 // distances computed per node the walk expands
-	matchCost       = 0.2
-	withinCost      = 3.0 // finding the slot of an item from Filter.Within
+	distBase        = 11.0
+	distPerDim      = 0.6
+	jumpCost        = 150.0
+	linksPerStep    = 17 // distances computed per node an unfiltered walk expands
+	matchCost       = 3.0
+	lookupCost      = 250.0 // finding an item by key, for Filter.Within or a slow match
 	plannerSamples  = 512
 	minItemsToWalk  = 256
 	scanBudgetSlack = 1.2
@@ -173,19 +181,38 @@ func (g *Index[T]) Search(vec []T, k int, f Filter) []Result {
 func (g *Index[T]) plan(k int, f Filter) (walk bool, budget int) {
 	candidates, perCandidate := float64(len(g.slots)), matchCost
 	if f.Within != nil && f.Size < len(g.slots) {
-		candidates, perCandidate = float64(f.Size), withinCost
+		candidates, perCandidate = float64(f.Size), lookupCost
 	}
 	if candidates < minItemsToWalk {
 		return false, 0
 	}
-	pass := selectivity{1, 1}
+	pass := selectivity{items: 1, nodes: 1}
 	if f.Match != nil {
-		pass = g.sample(plannerSamples, f.Match)
+		pass = g.sample(plannerSamples, f)
 	}
+	perCandidate += pass.slow * lookupCost
 	matches := min(candidates, pass.items*float64(len(g.slots)))
-	scanCost := candidates*perCandidate + matches
-	walkCost := float64(max(g.EfSearch, k)) / pass.nodes * linksPerStep * walkDistCost
-	return walkCost < scanCost, int(scanCost * scanBudgetSlack / walkDistCost)
+	// Every node that passes holds an item that does. Items are sampled more often than nodes,
+	// so this bound corrects a node sample that came out too high.
+	nodes := min(pass.nodes, matches/float64(max(g.Nodes(), 1)))
+	c := routeCosts(g.dims, max(g.EfSearch, k), candidates, perCandidate, matches, nodes)
+	return c.walk < c.scan, int(c.scan * scanBudgetSlack / c.walkDist)
+}
+
+// costs are the expected costs of the two routes, and of one distance computed by a walk.
+type costs struct{ walk, scan, walkDist float64 }
+
+// routeCosts estimates both routes. A scan checks candidates at perCandidate each and computes
+// a distance for each of the matches. A walk expands about ef/nodeFraction nodes, since only
+// that fraction of the nodes it reaches has a matching item.
+func routeCosts(dims, ef int, candidates, perCandidate, matches, nodeFraction float64) costs {
+	dist := distBase + distPerDim*float64(dims)
+	walkDist := dist + jumpCost
+	return costs{
+		walk:     float64(ef) / nodeFraction * linksPerStep * walkDist,
+		scan:     candidates*perCandidate + matches*dist,
+		walkDist: walkDist,
+	}
 }
 
 // walk searches the graph with a beam of max(EfSearch, k) nodes, counting only nodes that have
@@ -286,12 +313,13 @@ func (g *Index[T]) results(sc *scratch) []Result {
 type selectivity struct {
 	items float64 // fraction of items
 	nodes float64 // fraction of graph nodes with at least one passing item
+	slow  float64 // fraction of items that are slow to check
 }
 
-// sample estimates a filter's selectivity from n slots. It never returns 0, only a fraction
-// too small for the sample to see.
-func (g *Index[T]) sample(n int, match Match) selectivity {
-	var items, itemHits, nodes, nodeHits float64
+// sample estimates a filter's selectivity from n slots. The fractions that pass are never 0,
+// only too small for the sample to see.
+func (g *Index[T]) sample(n int, f Filter) selectivity {
+	var items, itemHits, nodes, nodeHits, slow float64
 	for i := range uint32(n) {
 		// Multiplying by 2^32/phi spreads the samples evenly without favoring any stride.
 		s := uint32(uint64(i*0x9E3779B1) * uint64(len(g.state)) >> 32)
@@ -299,21 +327,25 @@ func (g *Index[T]) sample(n int, match Match) selectivity {
 		hit := false
 		if st&stateLive != 0 {
 			items++
-			if hit = match(s); hit {
+			if hit = f.Match(s); hit {
 				itemHits++
+			}
+			if f.Slow != nil && f.Slow(s) {
+				slow++
 			}
 		}
 		if st&stateChild != 0 || !g.linkable(s) {
 			continue
 		}
 		nodes++
-		if hit || st&stateGroup != 0 && slices.ContainsFunc(g.groups[s].members, match) {
+		if hit || st&stateGroup != 0 && slices.ContainsFunc(g.groups[s].members, f.Match) {
 			nodeHits++
 		}
 	}
 	return selectivity{
 		items: max(itemHits, 0.5) / max(items, 1),
 		nodes: max(nodeHits, 0.5) / max(nodes, 1),
+		slow:  slow / max(items, 1),
 	}
 }
 

@@ -27,6 +27,7 @@ const (
 	ChronoDBService_CloseEdge_FullMethodName             = "/chronodb.v1.ChronoDBService/CloseEdge"
 	ChronoDBService_SupersedeEdge_FullMethodName         = "/chronodb.v1.ChronoDBService/SupersedeEdge"
 	ChronoDBService_GetHistory_FullMethodName            = "/chronodb.v1.ChronoDBService/GetHistory"
+	ChronoDBService_Traverse_FullMethodName              = "/chronodb.v1.ChronoDBService/Traverse"
 	ChronoDBService_GetNeighbors_FullMethodName          = "/chronodb.v1.ChronoDBService/GetNeighbors"
 	ChronoDBService_CompareSnapshots_FullMethodName      = "/chronodb.v1.ChronoDBService/CompareSnapshots"
 	ChronoDBService_StreamProjection_FullMethodName      = "/chronodb.v1.ChronoDBService/StreamProjection"
@@ -57,6 +58,9 @@ type ChronoDBServiceClient interface {
 	SupersedeEdge(ctx context.Context, in *SupersedeEdgeRequest, opts ...grpc.CallOption) (*SupersedeEdgeResponse, error)
 	// Temporal & graph plane
 	GetHistory(ctx context.Context, in *GetHistoryRequest, opts ...grpc.CallOption) (*GetHistoryResponse, error)
+	// Walks the property graph breadth first along from_node -> to_node edges.
+	Traverse(ctx context.Context, in *TraverseRequest, opts ...grpc.CallOption) (*TraverseResponse, error)
+	// Neighborhood in the vector index, not the property graph.
 	GetNeighbors(ctx context.Context, in *GetNeighborsRequest, opts ...grpc.CallOption) (*GetNeighborsResponse, error)
 	CompareSnapshots(ctx context.Context, in *CompareSnapshotsRequest, opts ...grpc.CallOption) (*CompareSnapshotsResponse, error)
 	// Canvas projection (server-side UMAP, streamed)
@@ -160,6 +164,16 @@ func (c *chronoDBServiceClient) GetHistory(ctx context.Context, in *GetHistoryRe
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetHistoryResponse)
 	err := c.cc.Invoke(ctx, ChronoDBService_GetHistory_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *chronoDBServiceClient) Traverse(ctx context.Context, in *TraverseRequest, opts ...grpc.CallOption) (*TraverseResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(TraverseResponse)
+	err := c.cc.Invoke(ctx, ChronoDBService_Traverse_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -347,6 +361,9 @@ type ChronoDBServiceServer interface {
 	SupersedeEdge(context.Context, *SupersedeEdgeRequest) (*SupersedeEdgeResponse, error)
 	// Temporal & graph plane
 	GetHistory(context.Context, *GetHistoryRequest) (*GetHistoryResponse, error)
+	// Walks the property graph breadth first along from_node -> to_node edges.
+	Traverse(context.Context, *TraverseRequest) (*TraverseResponse, error)
+	// Neighborhood in the vector index, not the property graph.
 	GetNeighbors(context.Context, *GetNeighborsRequest) (*GetNeighborsResponse, error)
 	CompareSnapshots(context.Context, *CompareSnapshotsRequest) (*CompareSnapshotsResponse, error)
 	// Canvas projection (server-side UMAP, streamed)
@@ -396,6 +413,9 @@ func (UnimplementedChronoDBServiceServer) SupersedeEdge(context.Context, *Supers
 }
 func (UnimplementedChronoDBServiceServer) GetHistory(context.Context, *GetHistoryRequest) (*GetHistoryResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetHistory not implemented")
+}
+func (UnimplementedChronoDBServiceServer) Traverse(context.Context, *TraverseRequest) (*TraverseResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Traverse not implemented")
 }
 func (UnimplementedChronoDBServiceServer) GetNeighbors(context.Context, *GetNeighborsRequest) (*GetNeighborsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetNeighbors not implemented")
@@ -586,6 +606,24 @@ func _ChronoDBService_GetHistory_Handler(srv interface{}, ctx context.Context, d
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ChronoDBServiceServer).GetHistory(ctx, req.(*GetHistoryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ChronoDBService_Traverse_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TraverseRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ChronoDBServiceServer).Traverse(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ChronoDBService_Traverse_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ChronoDBServiceServer).Traverse(ctx, req.(*TraverseRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -830,6 +868,10 @@ var ChronoDBService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetHistory",
 			Handler:    _ChronoDBService_GetHistory_Handler,
+		},
+		{
+			MethodName: "Traverse",
+			Handler:    _ChronoDBService_Traverse_Handler,
 		},
 		{
 			MethodName: "GetNeighbors",

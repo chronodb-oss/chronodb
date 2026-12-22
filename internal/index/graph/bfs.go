@@ -1,107 +1,104 @@
 package graph
 
 import (
+	"context"
+
 	"github.com/chronodb-oss/chronodb/internal/core"
 )
 
-// BFS walks the graph up to maxDepth hops from startNode, collecting edges whose
-// endpoints are reachable within that depth. Each hop only follows edges valid at validAt.
-func (g *Engine) BFS(startNode uint64, maxDepth int, validAt int64) ([]*core.Edge, error) {
-	if maxDepth < 1 {
-		return nil, nil
-	}
+// Direction says which way a walk follows edges.
+type Direction int
 
-	var collected []*core.Edge
-	visited := make(map[uint64]struct{})
-	visited[startNode] = struct{}{}
+const (
+	Outgoing Direction = iota // from source to target
+	Incoming                  // from target to source
+	Both
+)
 
-	type qn struct {
-		node uint64
-		dep  int
-	}
-	queue := []qn{{startNode, 0}}
-
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		if cur.dep >= maxDepth {
-			continue
-		}
-
-		it := g.ForwardIter(cur.node, validAt, 0)
-		for it.Next() {
-			e := it.Edge()
-			collected = append(collected, e)
-			tgt := e.Target
-			if cur.dep+1 >= maxDepth {
-				continue
-			}
-			if _, ok := visited[tgt]; ok {
-				continue
-			}
-			visited[tgt] = struct{}{}
-			queue = append(queue, qn{tgt, cur.dep + 1})
-		}
-		if err := it.Err(); err != nil {
-			_ = it.Close()
-			return nil, err
-		}
-		if err := it.Close(); err != nil {
-			return nil, err
-		}
-	}
-
-	return collected, nil
+// WalkOptions describes a breadth-first walk.
+type WalkOptions struct {
+	Start     []uint64
+	Depth     int      // hops to follow
+	ValidAt   int64    // Unix seconds; NoTemporalFilter follows every edge
+	Relations []uint16 // follow only these; empty means all
+	Direction Direction
 }
 
-// BFSNodes returns unique node IDs visited by BFS (including start) up to maxDepth.
-func (g *Engine) BFSNodes(startNode uint64, maxDepth int, validAt int64) ([]uint64, error) {
-	if maxDepth < 1 {
-		return []uint64{startNode}, nil
-	}
+// Walk follows edges breadth first from the start nodes and calls fn once for each, with its
+// distance in hops: 1 for the edges at a start node. The walk ends early when fn returns false
+// or an error, or when ctx is done. All of it reads one consistent state of the store.
+func (g *Engine) Walk(ctx context.Context, o WalkOptions, fn func(e *core.Edge, hop int) (bool, error)) error {
+	txn := g.store.DB().NewTransaction(false)
+	defer txn.Discard()
 
-	var nodes []uint64
-	seen := make(map[uint64]struct{})
-	seen[startNode] = struct{}{}
-	nodes = append(nodes, startNode)
-
-	type qn struct {
-		node uint64
-		dep  int
-	}
-	queue := []qn{{startNode, 0}}
-
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-		if cur.dep >= maxDepth {
-			continue
+	visited := make(map[uint64]struct{}, len(o.Start))
+	var level, next []uint64
+	visit := func(node uint64) {
+		if _, ok := visited[node]; !ok {
+			visited[node] = struct{}{}
+			next = append(next, node)
 		}
-
-		it := g.ForwardIter(cur.node, validAt, 0)
-		for it.Next() {
-			e := it.Edge()
-			tgt := e.Target
-			if cur.dep+1 >= maxDepth {
-				continue
+	}
+	for _, n := range o.Start {
+		visit(n)
+	}
+	// Going one way, an edge is only met at its near end. Going both ways, it is met twice.
+	var seen map[uint64]struct{}
+	if o.Direction == Both {
+		seen = make(map[uint64]struct{})
+	}
+	for hop := 1; hop <= o.Depth && len(next) > 0; hop++ {
+		level, next = next, nil
+		for _, node := range level {
+			if err := ctx.Err(); err != nil {
+				return err
 			}
-			if _, ok := seen[tgt]; ok {
-				continue
+			for _, reverse := range []bool{false, true} {
+				if reverse && o.Direction == Outgoing || !reverse && o.Direction == Incoming {
+					continue
+				}
+				it := newAdjacencyIter(g.store, node, reverse, o.ValidAt, g.asOf, o.Relations...)
+				it.txn, it.borrowed, it.ctx = txn, true, ctx
+				more := true
+				for more && it.Next() {
+					e := it.Edge()
+					if seen != nil {
+						if _, dup := seen[e.ID]; dup {
+							continue
+						}
+						seen[e.ID] = struct{}{}
+					}
+					var err error
+					if more, err = fn(e, hop); err != nil {
+						_ = it.Close()
+						return err
+					}
+					if reverse {
+						visit(e.Source)
+					} else {
+						visit(e.Target)
+					}
+				}
+				err := it.Err()
+				_ = it.Close()
+				if err != nil || !more {
+					return err
+				}
 			}
-			seen[tgt] = struct{}{}
-			nodes = append(nodes, tgt)
-			queue = append(queue, qn{tgt, cur.dep + 1})
-		}
-		if err := it.Err(); err != nil {
-			_ = it.Close()
-			return nil, err
-		}
-		if err := it.Close(); err != nil {
-			return nil, err
 		}
 	}
+	return nil
+}
 
-	return nodes, nil
+// BFS returns the edges within maxDepth outgoing hops of startNode that are valid at validAt.
+func (g *Engine) BFS(startNode uint64, maxDepth int, validAt int64) ([]*core.Edge, error) {
+	var out []*core.Edge
+	err := g.Walk(context.Background(), WalkOptions{Start: []uint64{startNode}, Depth: maxDepth, ValidAt: validAt},
+		func(e *core.Edge, _ int) (bool, error) {
+			out = append(out, e)
+			return true, nil
+		})
+	return out, err
 }
 
 // IncidentTo returns true if node is Source or Target of the edge.
