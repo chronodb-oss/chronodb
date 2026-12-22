@@ -24,7 +24,7 @@ ChronoDB is a single-node database for facts that are semantic, connected, and t
   </picture>
 </p>
 
-This release is a single process. The on-disk format and the gRPC API can still change before 1.0.
+ChronoDB is pre-1.0 and runs as a single process. The gRPC API and storage format may still change. New versions are meant to open databases written by older ones, and breaking changes will be listed in the release notes.
 
 ## Use cases
 
