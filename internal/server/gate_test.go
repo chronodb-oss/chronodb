@@ -5,6 +5,8 @@ import (
 	"math"
 	"math/rand"
 	"os"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -389,9 +391,16 @@ func TestGate_DeleteCost(t *testing.T) {
 	}
 }
 
-// Gate: 8 search clients should get >=4x the single-client QPS on an 8-core host.
+// Gate: 8 search clients should get >=4x the single-client QPS on a host with 6 or more cores.
+// Smaller hosts cannot reach that, so they need 1 + cores/2: 3x on 4 cores and 2x on 2. Searches
+// that run one at a time measured 1.6x to 2.2x on 2 to 8 cores. A single round is too noisy to
+// tell the two apart, so the gate uses the median of three.
 func TestGate_SearchParallelSpeedup(t *testing.T) {
 	requireGates(t)
+	cores := runtime.GOMAXPROCS(0)
+	if cores < 2 {
+		t.Skip("needs at least 2 cores")
+	}
 	h := startHarness(t, t.TempDir())
 	defer h.stop()
 	r := rand.New(rand.NewSource(17))
@@ -425,12 +434,16 @@ func TestGate_SearchParallelSpeedup(t *testing.T) {
 		wg.Wait()
 		return float64(ops.Load()) / time.Since(t0).Seconds()
 	}
-	speedupMin := envFloat("SEARCH_PARALLEL_SPEEDUP_MIN", 4)
-	q1 := bench(1)
-	q8 := bench(8)
-	t.Logf("search qps 1=%.0f 8=%.0f speedup=%.2f (min=%.2f)", q1, q8, q8/q1, speedupMin)
-	if q8 < q1*speedupMin {
-		t.Fatalf("search speedup 8/1 = %.2f (%.0f/%.0f qps); want >= %.2f", q8/q1, q8, q1, speedupMin)
+	speedupMin := min(envFloat("SEARCH_PARALLEL_SPEEDUP_MIN", 4), 1+float64(cores)/2)
+	speedups := make([]float64, 3)
+	for i := range speedups {
+		q1, q8 := bench(1), bench(8)
+		speedups[i] = q8 / q1
+		t.Logf("search qps 1=%.0f 8=%.0f speedup=%.2f", q1, q8, speedups[i])
+	}
+	slices.Sort(speedups)
+	if speedups[1] < speedupMin {
+		t.Fatalf("median search speedup 8/1 = %.2f on %d cores; want >= %.2f", speedups[1], cores, speedupMin)
 	}
 }
 
