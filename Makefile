@@ -1,4 +1,4 @@
-.PHONY: build test lint bench bench-revisions sift sift-docker sift-sweep cohere-wikipedia proto proto-go proto-python proto-check proto-install server clean verify verify-pr verify-nightly verify-release
+.PHONY: build test lint bench bench-revisions sift sift-docker sift-sweep proto proto-go proto-python proto-check proto-install server clean verify verify-pr verify-nightly verify-release
 
 DB ?= ./chronodb-data
 ADDR ?= 127.0.0.1:50051
@@ -50,10 +50,6 @@ sift-docker:
 sift-sweep:
 	@chmod +x ./bench/sift/sweep.sh
 	./bench/sift/sweep.sh ./datasets/sift
-
-# Cohere Wikipedia time-travel demo (downloads English shard, ingests 50k rows)
-cohere-wikipedia:
-	$(MAKE) -C examples/cohere-wikipedia run
 
 # Generated stubs (Go and Python) are checked in. Generator versions are pinned so that a
 # regeneration changes only what the .proto changed. Bump them here, then run `make proto`.

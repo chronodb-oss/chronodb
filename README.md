@@ -32,7 +32,7 @@ ChronoDB fits when the thing you store is a fact with three parts at once: what 
 
 **Agent memory.** A memory is an edge. The payload is the text, the vector is its embedding, and the endpoints are the user, session, or other memory it belongs to. Recall uses the same query at `valid_at = now` or at a timestamp from earlier in the conversation. When a fact changes, `SupersedeEdge` closes the edge and writes its successor. The old memory stays searchable for the window it was true.
 
-**Documents that get revised.** Each chunk of a page is an edge with the embedding of that revision. A later edit is a new edge whose validity starts where the previous one ends. One query vector returns the 2023 article or the 2026 update, depending on `valid_at`. [examples/cohere-wikipedia](examples/cohere-wikipedia/README.md) is this pattern on a Wikipedia shard.
+**Documents that get revised.** Each chunk of a page is an edge with the embedding of that revision. A later edit is a new edge whose validity starts where the previous one ends. One query vector returns the 2023 article or the 2026 update, depending on `valid_at`.
 
 **Relationships that expire.** "Device 14 is assigned to Ada" or "this service depends on that one" is an edge with a validity window, not a row you overwrite. Search can fuzzy-match the relationship by embedding. `Traverse` lists what a node was connected to at a chosen time, and what that led to. `chronicle graph` prints the adjacency that is valid now.
 
@@ -67,7 +67,7 @@ Binding a non-loopback address (for example `0.0.0.0:50051` in Docker) **require
 
 Docker Compose should set `CHRONODB_PASSWORD` on the chronodb service and have the app log in and attach the token on every call. Existing `./data` volumes created as root need `chown` to the `chronodb` user after upgrading the image.
 
-Once the module is published, the binaries install directly:
+To install the binaries without cloning:
 
 ```bash
 go install github.com/chronodb-oss/chronodb/cmd/chronod@latest
@@ -156,7 +156,7 @@ func main() {
 }
 ```
 
-`valid_to = 0` on ingest means the edge is still open. Replace it with `SupersedeEdge`, which closes the old edge and opens the new one at the same timestamp in one atomic write, or end it without a successor with `CloseEdge`. The two edges share a boundary and never overlap. Search at the earlier time returns the old payload. Search after the boundary returns the new one. [examples/cohere-wikipedia](examples/cohere-wikipedia/README.md) runs this against a Wikipedia embedding shard.
+`valid_to = 0` on ingest means the edge is still open. Replace it with `SupersedeEdge`, which closes the old edge and opens the new one at the same timestamp in one atomic write, or end it without a successor with `CloseEdge`. The two edges share a boundary and never overlap. Search at the earlier time returns the old payload. Search after the boundary returns the new one.
 
 ## The record
 
@@ -349,10 +349,6 @@ go run ./bench/sift -data ./datasets/sift -float -ef-construction 200
 ## Paper
 
 *ChronoDB: A Unified Engine for Temporal Graph–Vector Retrieval* describes the design and the measurements in full, including the cases where other engines are faster. It is a preprint and has not been peer reviewed. Read the [PDF](docs/paper/chronodb.pdf) or the [Markdown](docs/paper/chronodb.md).
-
-## Example
-
-[examples/cohere-wikipedia](examples/cohere-wikipedia/README.md) loads a Cohere Wikipedia parquet shard and runs the time-travel demo: a synthetic 2026 update of an article is visible only when `valid_at` falls inside 2026. The walkthrough there covers the download, the server, and the Python client.
 
 ## Development
 
