@@ -1,0 +1,133 @@
+{
+  "started_at": "2026-12-16T20:01:13+00:00",
+  "os": "Linux",
+  "arch": "x86_64",
+  "logical_cpus": 16,
+  "versions": {
+    "hnswlib": "0.8.0",
+    "qdrant": "qdrant/qdrant:v1.20.4"
+  },
+  "runs": [
+    {
+      "revisions_per_fact": 1,
+      "facts": 1000000,
+      "engines": {
+        "hnswlib": {
+          "inserts_per_sec": 27922,
+          "queries": [
+            {
+              "name": "now",
+              "ef_search": 16,
+              "live_facts": 1000000,
+              "recall_at_10": 0.7707,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 0.0481,
+              "p99_ms": 0.0729,
+              "qps": 210156
+            },
+            {
+              "name": "now",
+              "ef_search": 32,
+              "live_facts": 1000000,
+              "recall_at_10": 0.8856,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 0.0832,
+              "p99_ms": 0.1167,
+              "qps": 117163
+            },
+            {
+              "name": "now",
+              "ef_search": 64,
+              "live_facts": 1000000,
+              "recall_at_10": 0.9542,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 0.1482,
+              "p99_ms": 0.188,
+              "qps": 63258
+            },
+            {
+              "name": "now",
+              "ef_search": 128,
+              "live_facts": 1000000,
+              "recall_at_10": 0.9866,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 0.2688,
+              "p99_ms": 0.3373,
+              "qps": 34146
+            },
+            {
+              "name": "now",
+              "ef_search": 256,
+              "live_facts": 1000000,
+              "recall_at_10": 0.9971,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 0.4933,
+              "p99_ms": 0.6197,
+              "qps": 18347
+            },
+            {
+              "name": "now, one tenant",
+              "ef_search": 16,
+              "live_facts": 10000,
+              "recall_at_10": 0.9958,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.1424,
+              "p99_ms": 3.5729,
+              "qps": 3945
+            },
+            {
+              "name": "now, one tenant",
+              "ef_search": 32,
+              "live_facts": 10000,
+              "recall_at_10": 0.9994,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 3.9656,
+              "p99_ms": 6.0185,
+              "qps": 2165
+            },
+            {
+              "name": "now, one tenant",
+              "ef_search": 64,
+              "live_facts": 10000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 7.2949,
+              "p99_ms": 10.3073,
+              "qps": 1188
+            },
+            {
+              "name": "now, one tenant",
+              "ef_search": 128,
+              "live_facts": 10000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 13.7062,
+              "p99_ms": 18.1181,
+              "qps": 640
+            },
+            {
+              "name": "now, one tenant",
+              "ef_search": 256,
+              "live_facts": 10000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 25.1177,
+              "p99_ms": 31.6187,
+              "qps": 363
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

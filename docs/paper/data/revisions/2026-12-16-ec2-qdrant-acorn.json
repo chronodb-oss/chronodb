@@ -1,0 +1,1560 @@
+{
+  "started_at": "2026-12-16T21:31:13+00:00",
+  "os": "Linux",
+  "arch": "x86_64",
+  "logical_cpus": 16,
+  "versions": {
+    "hnswlib": "0.8.0",
+    "qdrant": "qdrant/qdrant:v1.20.4"
+  },
+  "runs": [
+    {
+      "revisions_per_fact": 1,
+      "facts": 1000000,
+      "engines": {
+        "qdrant-acorn": {
+          "load_seconds": 67.5,
+          "load_and_index_seconds": 147.2,
+          "segments": 2,
+          "memory": "1.05GiB",
+          "round_trip_ms": 0.1391,
+          "queries": [
+            {
+              "ef_search": 16,
+              "name": "now",
+              "live_facts": 1000000,
+              "recall_at_10": 0.7979,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.4338,
+              "p99_ms": 2.0976,
+              "server_p50_ms": 0.5126
+            },
+            {
+              "ef_search": 32,
+              "name": "now",
+              "live_facts": 1000000,
+              "recall_at_10": 0.901,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.2916,
+              "p99_ms": 2.018,
+              "server_p50_ms": 0.4599
+            },
+            {
+              "ef_search": 64,
+              "name": "now",
+              "live_facts": 1000000,
+              "recall_at_10": 0.9638,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.3918,
+              "p99_ms": 2.1801,
+              "server_p50_ms": 0.5679
+            },
+            {
+              "ef_search": 128,
+              "name": "now",
+              "live_facts": 1000000,
+              "recall_at_10": 0.9907,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.9095,
+              "p99_ms": 2.5799,
+              "server_p50_ms": 0.8481
+            },
+            {
+              "ef_search": 256,
+              "name": "now",
+              "live_facts": 1000000,
+              "recall_at_10": 0.9985,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.4774,
+              "p99_ms": 3.1233,
+              "server_p50_ms": 1.3731
+            },
+            {
+              "ef_search": "exact",
+              "name": "now",
+              "live_facts": 1000000,
+              "recall_at_10": 0.9993,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 85.4095,
+              "p99_ms": 88.4086,
+              "server_p50_ms": 83.9667
+            },
+            {
+              "ef_search": 16,
+              "name": "now, one tenant",
+              "live_facts": 10000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.3421,
+              "p99_ms": 2.9416,
+              "server_p50_ms": 1.3739
+            },
+            {
+              "ef_search": 32,
+              "name": "now, one tenant",
+              "live_facts": 10000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.3611,
+              "p99_ms": 2.9631,
+              "server_p50_ms": 1.3696
+            },
+            {
+              "ef_search": 64,
+              "name": "now, one tenant",
+              "live_facts": 10000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.4368,
+              "p99_ms": 3.0052,
+              "server_p50_ms": 1.3922
+            },
+            {
+              "ef_search": 128,
+              "name": "now, one tenant",
+              "live_facts": 10000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.3579,
+              "p99_ms": 2.9167,
+              "server_p50_ms": 1.3638
+            },
+            {
+              "ef_search": 256,
+              "name": "now, one tenant",
+              "live_facts": 10000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.5303,
+              "p99_ms": 3.0413,
+              "server_p50_ms": 1.4393
+            },
+            {
+              "ef_search": "exact",
+              "name": "now, one tenant",
+              "live_facts": 10000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.6208,
+              "p99_ms": 3.0776,
+              "server_p50_ms": 1.4701
+            }
+          ]
+        },
+        "qdrant-sq8-acorn": {
+          "load_seconds": 60.9,
+          "load_and_index_seconds": 113.6,
+          "segments": 2,
+          "memory": "1.341GiB",
+          "round_trip_ms": 0.1356,
+          "queries": [
+            {
+              "ef_search": 16,
+              "name": "now",
+              "live_facts": 1000000,
+              "recall_at_10": 0.8329,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.2043,
+              "p99_ms": 2.0062,
+              "server_p50_ms": 0.326
+            },
+            {
+              "ef_search": 32,
+              "name": "now",
+              "live_facts": 1000000,
+              "recall_at_10": 0.8928,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.3839,
+              "p99_ms": 2.1067,
+              "server_p50_ms": 0.4935
+            },
+            {
+              "ef_search": 64,
+              "name": "now",
+              "live_facts": 1000000,
+              "recall_at_10": 0.9546,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.3159,
+              "p99_ms": 2.1505,
+              "server_p50_ms": 0.5503
+            },
+            {
+              "ef_search": 128,
+              "name": "now",
+              "live_facts": 1000000,
+              "recall_at_10": 0.9819,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.4105,
+              "p99_ms": 2.1645,
+              "server_p50_ms": 0.6036
+            },
+            {
+              "ef_search": 256,
+              "name": "now",
+              "live_facts": 1000000,
+              "recall_at_10": 0.9897,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.7265,
+              "p99_ms": 2.4671,
+              "server_p50_ms": 0.9514
+            },
+            {
+              "ef_search": "exact",
+              "name": "now",
+              "live_facts": 1000000,
+              "recall_at_10": 0.9995,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 85.6947,
+              "p99_ms": 88.7659,
+              "server_p50_ms": 84.2746
+            },
+            {
+              "ef_search": 16,
+              "name": "now, one tenant",
+              "live_facts": 10000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.8954,
+              "p99_ms": 2.5504,
+              "server_p50_ms": 0.9374
+            },
+            {
+              "ef_search": 32,
+              "name": "now, one tenant",
+              "live_facts": 10000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.7258,
+              "p99_ms": 2.3955,
+              "server_p50_ms": 0.8856
+            },
+            {
+              "ef_search": 64,
+              "name": "now, one tenant",
+              "live_facts": 10000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.8104,
+              "p99_ms": 2.4837,
+              "server_p50_ms": 0.9412
+            },
+            {
+              "ef_search": 128,
+              "name": "now, one tenant",
+              "live_facts": 10000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.8738,
+              "p99_ms": 2.5178,
+              "server_p50_ms": 0.8913
+            },
+            {
+              "ef_search": 256,
+              "name": "now, one tenant",
+              "live_facts": 10000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.6243,
+              "p99_ms": 2.3802,
+              "server_p50_ms": 0.8398
+            },
+            {
+              "ef_search": "exact",
+              "name": "now, one tenant",
+              "live_facts": 10000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.4368,
+              "p99_ms": 3.0095,
+              "server_p50_ms": 1.4469
+            }
+          ]
+        }
+      }
+    },
+    {
+      "revisions_per_fact": 5,
+      "facts": 200000,
+      "engines": {
+        "qdrant-acorn": {
+          "load_seconds": 102.3,
+          "load_and_index_seconds": 225.8,
+          "segments": 2,
+          "memory": "1.608GiB",
+          "round_trip_ms": 0.6695,
+          "queries": [
+            {
+              "ef_search": 16,
+              "name": "now",
+              "live_facts": 200000,
+              "recall_at_10": 0.8396,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.6152,
+              "p99_ms": 2.4573,
+              "server_p50_ms": 0.7095
+            },
+            {
+              "ef_search": 32,
+              "name": "now",
+              "live_facts": 200000,
+              "recall_at_10": 0.9361,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.055,
+              "p99_ms": 2.7085,
+              "server_p50_ms": 1.0444
+            },
+            {
+              "ef_search": 64,
+              "name": "now",
+              "live_facts": 200000,
+              "recall_at_10": 0.982,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.1776,
+              "p99_ms": 3.1026,
+              "server_p50_ms": 1.2523
+            },
+            {
+              "ef_search": 128,
+              "name": "now",
+              "live_facts": 200000,
+              "recall_at_10": 0.9972,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.6907,
+              "p99_ms": 3.5121,
+              "server_p50_ms": 1.7268
+            },
+            {
+              "ef_search": 256,
+              "name": "now",
+              "live_facts": 200000,
+              "recall_at_10": 0.9998,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 3.9011,
+              "p99_ms": 4.9688,
+              "server_p50_ms": 2.7897
+            },
+            {
+              "ef_search": "exact",
+              "name": "now",
+              "live_facts": 200000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 22.1477,
+              "p99_ms": 23.2063,
+              "server_p50_ms": 20.8557
+            },
+            {
+              "ef_search": 16,
+              "name": "now, one tenant",
+              "live_facts": 2000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.8077,
+              "p99_ms": 2.4964,
+              "server_p50_ms": 0.7912
+            },
+            {
+              "ef_search": 32,
+              "name": "now, one tenant",
+              "live_facts": 2000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.8243,
+              "p99_ms": 2.5099,
+              "server_p50_ms": 0.843
+            },
+            {
+              "ef_search": 64,
+              "name": "now, one tenant",
+              "live_facts": 2000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.6678,
+              "p99_ms": 2.4376,
+              "server_p50_ms": 0.8584
+            },
+            {
+              "ef_search": 128,
+              "name": "now, one tenant",
+              "live_facts": 2000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.658,
+              "p99_ms": 2.4281,
+              "server_p50_ms": 0.7675
+            },
+            {
+              "ef_search": 256,
+              "name": "now, one tenant",
+              "live_facts": 2000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.5385,
+              "p99_ms": 2.2618,
+              "server_p50_ms": 0.7102
+            },
+            {
+              "ef_search": "exact",
+              "name": "now, one tenant",
+              "live_facts": 2000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.5365,
+              "p99_ms": 2.3305,
+              "server_p50_ms": 0.7362
+            },
+            {
+              "ef_search": 16,
+              "name": "valid_at the past",
+              "live_facts": 200000,
+              "recall_at_10": 0.5861,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.4964,
+              "p99_ms": 2.334,
+              "server_p50_ms": 0.7061
+            },
+            {
+              "ef_search": 32,
+              "name": "valid_at the past",
+              "live_facts": 200000,
+              "recall_at_10": 0.7222,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.8638,
+              "p99_ms": 2.6518,
+              "server_p50_ms": 0.9534
+            },
+            {
+              "ef_search": 64,
+              "name": "valid_at the past",
+              "live_facts": 200000,
+              "recall_at_10": 0.8364,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.2409,
+              "p99_ms": 3.0664,
+              "server_p50_ms": 1.3215
+            },
+            {
+              "ef_search": 128,
+              "name": "valid_at the past",
+              "live_facts": 200000,
+              "recall_at_10": 0.9187,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 3.2879,
+              "p99_ms": 4.1368,
+              "server_p50_ms": 2.1428
+            },
+            {
+              "ef_search": 256,
+              "name": "valid_at the past",
+              "live_facts": 200000,
+              "recall_at_10": 0.9652,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 4.515,
+              "p99_ms": 5.712,
+              "server_p50_ms": 3.3663
+            },
+            {
+              "ef_search": "exact",
+              "name": "valid_at the past",
+              "live_facts": 200000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 28.3479,
+              "p99_ms": 29.6709,
+              "server_p50_ms": 27.0653
+            }
+          ]
+        },
+        "qdrant-sq8-acorn": {
+          "load_seconds": 93.9,
+          "load_and_index_seconds": 167.0,
+          "segments": 2,
+          "memory": "1.451GiB",
+          "round_trip_ms": 0.1921,
+          "queries": [
+            {
+              "ef_search": 16,
+              "name": "now",
+              "live_facts": 200000,
+              "recall_at_10": 0.8672,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.4813,
+              "p99_ms": 2.3209,
+              "server_p50_ms": 0.5692
+            },
+            {
+              "ef_search": 32,
+              "name": "now",
+              "live_facts": 200000,
+              "recall_at_10": 0.9305,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.5249,
+              "p99_ms": 2.3756,
+              "server_p50_ms": 0.7423
+            },
+            {
+              "ef_search": 64,
+              "name": "now",
+              "live_facts": 200000,
+              "recall_at_10": 0.9811,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.8099,
+              "p99_ms": 2.8045,
+              "server_p50_ms": 1.0299
+            },
+            {
+              "ef_search": 128,
+              "name": "now",
+              "live_facts": 200000,
+              "recall_at_10": 0.9961,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.6214,
+              "p99_ms": 3.4504,
+              "server_p50_ms": 1.5785
+            },
+            {
+              "ef_search": 256,
+              "name": "now",
+              "live_facts": 200000,
+              "recall_at_10": 0.9994,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 3.6479,
+              "p99_ms": 4.6964,
+              "server_p50_ms": 2.4846
+            },
+            {
+              "ef_search": "exact",
+              "name": "now",
+              "live_facts": 200000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 22.8656,
+              "p99_ms": 24.4965,
+              "server_p50_ms": 21.4794
+            },
+            {
+              "ef_search": 16,
+              "name": "now, one tenant",
+              "live_facts": 2000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.6031,
+              "p99_ms": 2.4032,
+              "server_p50_ms": 0.763
+            },
+            {
+              "ef_search": 32,
+              "name": "now, one tenant",
+              "live_facts": 2000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.3407,
+              "p99_ms": 2.1595,
+              "server_p50_ms": 0.5925
+            },
+            {
+              "ef_search": 64,
+              "name": "now, one tenant",
+              "live_facts": 2000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.5253,
+              "p99_ms": 2.3041,
+              "server_p50_ms": 0.6474
+            },
+            {
+              "ef_search": 128,
+              "name": "now, one tenant",
+              "live_facts": 2000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.6696,
+              "p99_ms": 2.4163,
+              "server_p50_ms": 0.7864
+            },
+            {
+              "ef_search": 256,
+              "name": "now, one tenant",
+              "live_facts": 2000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.5522,
+              "p99_ms": 2.3827,
+              "server_p50_ms": 0.7174
+            },
+            {
+              "ef_search": "exact",
+              "name": "now, one tenant",
+              "live_facts": 2000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.8447,
+              "p99_ms": 2.5696,
+              "server_p50_ms": 0.8916
+            },
+            {
+              "ef_search": 16,
+              "name": "valid_at the past",
+              "live_facts": 200000,
+              "recall_at_10": 0.6855,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.7556,
+              "p99_ms": 2.8078,
+              "server_p50_ms": 0.8413
+            },
+            {
+              "ef_search": 32,
+              "name": "valid_at the past",
+              "live_facts": 200000,
+              "recall_at_10": 0.7791,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.0803,
+              "p99_ms": 2.9283,
+              "server_p50_ms": 1.0275
+            },
+            {
+              "ef_search": 64,
+              "name": "valid_at the past",
+              "live_facts": 200000,
+              "recall_at_10": 0.878,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.7332,
+              "p99_ms": 3.5196,
+              "server_p50_ms": 1.5722
+            },
+            {
+              "ef_search": 128,
+              "name": "valid_at the past",
+              "live_facts": 200000,
+              "recall_at_10": 0.9371,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 3.4609,
+              "p99_ms": 4.3925,
+              "server_p50_ms": 2.2881
+            },
+            {
+              "ef_search": 256,
+              "name": "valid_at the past",
+              "live_facts": 200000,
+              "recall_at_10": 0.9686,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 4.6066,
+              "p99_ms": 5.946,
+              "server_p50_ms": 3.4849
+            },
+            {
+              "ef_search": "exact",
+              "name": "valid_at the past",
+              "live_facts": 200000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 29.2994,
+              "p99_ms": 30.9433,
+              "server_p50_ms": 27.8821
+            }
+          ]
+        }
+      }
+    },
+    {
+      "revisions_per_fact": 20,
+      "facts": 50000,
+      "engines": {
+        "qdrant-acorn": {
+          "load_seconds": 99.2,
+          "load_and_index_seconds": 266.1,
+          "segments": 2,
+          "memory": "1.788GiB",
+          "round_trip_ms": 0.6882,
+          "queries": [
+            {
+              "ef_search": 16,
+              "name": "now",
+              "live_facts": 50000,
+              "recall_at_10": 0.9513,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.6876,
+              "p99_ms": 2.6494,
+              "server_p50_ms": 0.9499
+            },
+            {
+              "ef_search": 32,
+              "name": "now",
+              "live_facts": 50000,
+              "recall_at_10": 0.9876,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.3405,
+              "p99_ms": 3.1246,
+              "server_p50_ms": 1.2806
+            },
+            {
+              "ef_search": 64,
+              "name": "now",
+              "live_facts": 50000,
+              "recall_at_10": 0.9981,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.9276,
+              "p99_ms": 3.8301,
+              "server_p50_ms": 1.8298
+            },
+            {
+              "ef_search": 128,
+              "name": "now",
+              "live_facts": 50000,
+              "recall_at_10": 0.9998,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 3.776,
+              "p99_ms": 4.8784,
+              "server_p50_ms": 2.6695
+            },
+            {
+              "ef_search": 256,
+              "name": "now",
+              "live_facts": 50000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 5.3424,
+              "p99_ms": 6.7873,
+              "server_p50_ms": 4.1012
+            },
+            {
+              "ef_search": "exact",
+              "name": "now",
+              "live_facts": 50000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 5.1515,
+              "p99_ms": 5.8257,
+              "server_p50_ms": 3.9044
+            },
+            {
+              "ef_search": 16,
+              "name": "now, one tenant",
+              "live_facts": 500,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.6033,
+              "p99_ms": 2.3446,
+              "server_p50_ms": 0.6736
+            },
+            {
+              "ef_search": 32,
+              "name": "now, one tenant",
+              "live_facts": 500,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.6553,
+              "p99_ms": 2.3745,
+              "server_p50_ms": 0.6108
+            },
+            {
+              "ef_search": 64,
+              "name": "now, one tenant",
+              "live_facts": 500,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.492,
+              "p99_ms": 2.2828,
+              "server_p50_ms": 0.57
+            },
+            {
+              "ef_search": 128,
+              "name": "now, one tenant",
+              "live_facts": 500,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.6901,
+              "p99_ms": 2.3715,
+              "server_p50_ms": 0.6672
+            },
+            {
+              "ef_search": 256,
+              "name": "now, one tenant",
+              "live_facts": 500,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.501,
+              "p99_ms": 2.2314,
+              "server_p50_ms": 0.6513
+            },
+            {
+              "ef_search": "exact",
+              "name": "now, one tenant",
+              "live_facts": 500,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.6395,
+              "p99_ms": 2.3241,
+              "server_p50_ms": 0.6485
+            },
+            {
+              "ef_search": 16,
+              "name": "valid_at the past",
+              "live_facts": 50000,
+              "recall_at_10": 0.9551,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.2592,
+              "p99_ms": 3.0241,
+              "server_p50_ms": 1.2349
+            },
+            {
+              "ef_search": 32,
+              "name": "valid_at the past",
+              "live_facts": 50000,
+              "recall_at_10": 0.9897,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.7731,
+              "p99_ms": 3.7224,
+              "server_p50_ms": 1.6722
+            },
+            {
+              "ef_search": 64,
+              "name": "valid_at the past",
+              "live_facts": 50000,
+              "recall_at_10": 0.9987,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 3.6163,
+              "p99_ms": 4.665,
+              "server_p50_ms": 2.4823
+            },
+            {
+              "ef_search": 128,
+              "name": "valid_at the past",
+              "live_facts": 50000,
+              "recall_at_10": 0.9999,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 4.8595,
+              "p99_ms": 6.3547,
+              "server_p50_ms": 3.7135
+            },
+            {
+              "ef_search": 256,
+              "name": "valid_at the past",
+              "live_facts": 50000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 7.1375,
+              "p99_ms": 9.0732,
+              "server_p50_ms": 5.9096
+            },
+            {
+              "ef_search": "exact",
+              "name": "valid_at the past",
+              "live_facts": 50000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 12.4146,
+              "p99_ms": 13.9927,
+              "server_p50_ms": 11.1153
+            }
+          ]
+        },
+        "qdrant-sq8-acorn": {
+          "load_seconds": 93.3,
+          "load_and_index_seconds": 215.2,
+          "segments": 2,
+          "memory": "2.078GiB",
+          "round_trip_ms": 0.2663,
+          "queries": [
+            {
+              "ef_search": 16,
+              "name": "now",
+              "live_facts": 50000,
+              "recall_at_10": 0.9792,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.7052,
+              "p99_ms": 2.6815,
+              "server_p50_ms": 0.8937
+            },
+            {
+              "ef_search": 32,
+              "name": "now",
+              "live_facts": 50000,
+              "recall_at_10": 0.9923,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.2585,
+              "p99_ms": 3.0015,
+              "server_p50_ms": 1.2133
+            },
+            {
+              "ef_search": 64,
+              "name": "now",
+              "live_facts": 50000,
+              "recall_at_10": 0.9991,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.7836,
+              "p99_ms": 3.4592,
+              "server_p50_ms": 1.6729
+            },
+            {
+              "ef_search": 128,
+              "name": "now",
+              "live_facts": 50000,
+              "recall_at_10": 0.9998,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 3.7581,
+              "p99_ms": 4.7318,
+              "server_p50_ms": 2.5631
+            },
+            {
+              "ef_search": 256,
+              "name": "now",
+              "live_facts": 50000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 5.0191,
+              "p99_ms": 6.4814,
+              "server_p50_ms": 3.8765
+            },
+            {
+              "ef_search": "exact",
+              "name": "now",
+              "live_facts": 50000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 5.0178,
+              "p99_ms": 5.6375,
+              "server_p50_ms": 3.8481
+            },
+            {
+              "ef_search": 16,
+              "name": "now, one tenant",
+              "live_facts": 500,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.324,
+              "p99_ms": 2.1902,
+              "server_p50_ms": 0.515
+            },
+            {
+              "ef_search": 32,
+              "name": "now, one tenant",
+              "live_facts": 500,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.4927,
+              "p99_ms": 2.3026,
+              "server_p50_ms": 0.6567
+            },
+            {
+              "ef_search": 64,
+              "name": "now, one tenant",
+              "live_facts": 500,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.5177,
+              "p99_ms": 2.2913,
+              "server_p50_ms": 0.6408
+            },
+            {
+              "ef_search": 128,
+              "name": "now, one tenant",
+              "live_facts": 500,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.362,
+              "p99_ms": 2.1405,
+              "server_p50_ms": 0.5298
+            },
+            {
+              "ef_search": 256,
+              "name": "now, one tenant",
+              "live_facts": 500,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.3495,
+              "p99_ms": 2.0834,
+              "server_p50_ms": 0.5502
+            },
+            {
+              "ef_search": "exact",
+              "name": "now, one tenant",
+              "live_facts": 500,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.6359,
+              "p99_ms": 2.3343,
+              "server_p50_ms": 0.6465
+            },
+            {
+              "ef_search": 16,
+              "name": "valid_at the past",
+              "live_facts": 50000,
+              "recall_at_10": 0.9816,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.3328,
+              "p99_ms": 3.0918,
+              "server_p50_ms": 1.2804
+            },
+            {
+              "ef_search": 32,
+              "name": "valid_at the past",
+              "live_facts": 50000,
+              "recall_at_10": 0.9935,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.7125,
+              "p99_ms": 3.3984,
+              "server_p50_ms": 1.5605
+            },
+            {
+              "ef_search": 64,
+              "name": "valid_at the past",
+              "live_facts": 50000,
+              "recall_at_10": 0.9996,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 3.3702,
+              "p99_ms": 4.2623,
+              "server_p50_ms": 2.2624
+            },
+            {
+              "ef_search": 128,
+              "name": "valid_at the past",
+              "live_facts": 50000,
+              "recall_at_10": 0.9999,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 4.7138,
+              "p99_ms": 5.9476,
+              "server_p50_ms": 3.4953
+            },
+            {
+              "ef_search": 256,
+              "name": "valid_at the past",
+              "live_facts": 50000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 6.6259,
+              "p99_ms": 8.2216,
+              "server_p50_ms": 5.3872
+            },
+            {
+              "ef_search": "exact",
+              "name": "valid_at the past",
+              "live_facts": 50000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 12.0556,
+              "p99_ms": 13.607,
+              "server_p50_ms": 10.7985
+            }
+          ]
+        }
+      }
+    },
+    {
+      "revisions_per_fact": 50,
+      "facts": 20000,
+      "engines": {
+        "qdrant-acorn": {
+          "load_seconds": 89.3,
+          "load_and_index_seconds": 231.7,
+          "segments": 2,
+          "memory": "1.279GiB",
+          "round_trip_ms": 0.318,
+          "queries": [
+            {
+              "ef_search": 16,
+              "name": "now",
+              "live_facts": 20000,
+              "recall_at_10": 0.8978,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.3665,
+              "p99_ms": 2.2006,
+              "server_p50_ms": 0.622
+            },
+            {
+              "ef_search": 32,
+              "name": "now",
+              "live_facts": 20000,
+              "recall_at_10": 0.964,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.8677,
+              "p99_ms": 2.4672,
+              "server_p50_ms": 0.9431
+            },
+            {
+              "ef_search": 64,
+              "name": "now",
+              "live_facts": 20000,
+              "recall_at_10": 0.9926,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.0632,
+              "p99_ms": 2.8085,
+              "server_p50_ms": 1.1984
+            },
+            {
+              "ef_search": 128,
+              "name": "now",
+              "live_facts": 20000,
+              "recall_at_10": 0.9988,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.93,
+              "p99_ms": 3.6629,
+              "server_p50_ms": 1.8693
+            },
+            {
+              "ef_search": 256,
+              "name": "now",
+              "live_facts": 20000,
+              "recall_at_10": 0.9999,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 3.6347,
+              "p99_ms": 4.3386,
+              "server_p50_ms": 2.476
+            },
+            {
+              "ef_search": "exact",
+              "name": "now",
+              "live_facts": 20000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.8237,
+              "p99_ms": 3.414,
+              "server_p50_ms": 1.7531
+            },
+            {
+              "ef_search": 16,
+              "name": "now, one tenant",
+              "live_facts": 200,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.4458,
+              "p99_ms": 2.1405,
+              "server_p50_ms": 0.6935
+            },
+            {
+              "ef_search": 32,
+              "name": "now, one tenant",
+              "live_facts": 200,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.4778,
+              "p99_ms": 2.2711,
+              "server_p50_ms": 0.5856
+            },
+            {
+              "ef_search": 64,
+              "name": "now, one tenant",
+              "live_facts": 200,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.4904,
+              "p99_ms": 2.2096,
+              "server_p50_ms": 0.576
+            },
+            {
+              "ef_search": 128,
+              "name": "now, one tenant",
+              "live_facts": 200,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.5729,
+              "p99_ms": 2.2218,
+              "server_p50_ms": 0.5744
+            },
+            {
+              "ef_search": 256,
+              "name": "now, one tenant",
+              "live_facts": 200,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.3476,
+              "p99_ms": 2.1301,
+              "server_p50_ms": 0.5428
+            },
+            {
+              "ef_search": "exact",
+              "name": "now, one tenant",
+              "live_facts": 200,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.269,
+              "p99_ms": 2.0761,
+              "server_p50_ms": 0.5267
+            },
+            {
+              "ef_search": 16,
+              "name": "valid_at the past",
+              "live_facts": 20000,
+              "recall_at_10": 0.9424,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.7731,
+              "p99_ms": 2.6622,
+              "server_p50_ms": 1.0011
+            },
+            {
+              "ef_search": 32,
+              "name": "valid_at the past",
+              "live_facts": 20000,
+              "recall_at_10": 0.9863,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.2459,
+              "p99_ms": 3.0933,
+              "server_p50_ms": 1.3033
+            },
+            {
+              "ef_search": 64,
+              "name": "valid_at the past",
+              "live_facts": 20000,
+              "recall_at_10": 0.9974,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 3.1125,
+              "p99_ms": 3.8129,
+              "server_p50_ms": 1.9834
+            },
+            {
+              "ef_search": 128,
+              "name": "valid_at the past",
+              "live_facts": 20000,
+              "recall_at_10": 0.9998,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 4.1515,
+              "p99_ms": 4.9218,
+              "server_p50_ms": 3.0327
+            },
+            {
+              "ef_search": 256,
+              "name": "valid_at the past",
+              "live_facts": 20000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 5.8469,
+              "p99_ms": 6.9301,
+              "server_p50_ms": 4.6217
+            },
+            {
+              "ef_search": "exact",
+              "name": "valid_at the past",
+              "live_facts": 20000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 10.3287,
+              "p99_ms": 10.908,
+              "server_p50_ms": 9.0473
+            }
+          ]
+        },
+        "qdrant-sq8-acorn": {
+          "load_seconds": 91.1,
+          "load_and_index_seconds": 194.1,
+          "segments": 2,
+          "memory": "1.316GiB",
+          "round_trip_ms": 0.1419,
+          "queries": [
+            {
+              "ef_search": 16,
+              "name": "now",
+              "live_facts": 20000,
+              "recall_at_10": 0.878,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.798,
+              "p99_ms": 2.5371,
+              "server_p50_ms": 0.7948
+            },
+            {
+              "ef_search": 32,
+              "name": "now",
+              "live_facts": 20000,
+              "recall_at_10": 0.9373,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.4947,
+              "p99_ms": 2.3354,
+              "server_p50_ms": 0.7863
+            },
+            {
+              "ef_search": 64,
+              "name": "now",
+              "live_facts": 20000,
+              "recall_at_10": 0.981,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.3428,
+              "p99_ms": 3.1518,
+              "server_p50_ms": 1.3093
+            },
+            {
+              "ef_search": 128,
+              "name": "now",
+              "live_facts": 20000,
+              "recall_at_10": 0.9964,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.9028,
+              "p99_ms": 3.6863,
+              "server_p50_ms": 1.7855
+            },
+            {
+              "ef_search": 256,
+              "name": "now",
+              "live_facts": 20000,
+              "recall_at_10": 0.9993,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 3.584,
+              "p99_ms": 4.461,
+              "server_p50_ms": 2.5205
+            },
+            {
+              "ef_search": "exact",
+              "name": "now",
+              "live_facts": 20000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 2.89,
+              "p99_ms": 3.3885,
+              "server_p50_ms": 1.8162
+            },
+            {
+              "ef_search": 16,
+              "name": "now, one tenant",
+              "live_facts": 200,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.417,
+              "p99_ms": 2.0926,
+              "server_p50_ms": 0.5701
+            },
+            {
+              "ef_search": 32,
+              "name": "now, one tenant",
+              "live_facts": 200,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.4637,
+              "p99_ms": 2.2315,
+              "server_p50_ms": 0.6154
+            },
+            {
+              "ef_search": 64,
+              "name": "now, one tenant",
+              "live_facts": 200,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.6115,
+              "p99_ms": 2.3238,
+              "server_p50_ms": 0.6331
+            },
+            {
+              "ef_search": 128,
+              "name": "now, one tenant",
+              "live_facts": 200,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.508,
+              "p99_ms": 2.2729,
+              "server_p50_ms": 0.5604
+            },
+            {
+              "ef_search": 256,
+              "name": "now, one tenant",
+              "live_facts": 200,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.6081,
+              "p99_ms": 2.2587,
+              "server_p50_ms": 0.615
+            },
+            {
+              "ef_search": "exact",
+              "name": "now, one tenant",
+              "live_facts": 200,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 1.5677,
+              "p99_ms": 2.2434,
+              "server_p50_ms": 0.5993
+            },
+            {
+              "ef_search": 16,
+              "name": "valid_at the past",
+              "live_facts": 20000,
+              "recall_at_10": 0.9999,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 9.7106,
+              "p99_ms": 10.3172,
+              "server_p50_ms": 8.5244
+            },
+            {
+              "ef_search": 32,
+              "name": "valid_at the past",
+              "live_facts": 20000,
+              "recall_at_10": 0.9999,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 9.678,
+              "p99_ms": 10.3212,
+              "server_p50_ms": 8.5211
+            },
+            {
+              "ef_search": 64,
+              "name": "valid_at the past",
+              "live_facts": 20000,
+              "recall_at_10": 0.9999,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 9.6889,
+              "p99_ms": 10.3357,
+              "server_p50_ms": 8.4704
+            },
+            {
+              "ef_search": 128,
+              "name": "valid_at the past",
+              "live_facts": 20000,
+              "recall_at_10": 0.9999,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 9.8444,
+              "p99_ms": 10.8534,
+              "server_p50_ms": 8.5655
+            },
+            {
+              "ef_search": 256,
+              "name": "valid_at the past",
+              "live_facts": 20000,
+              "recall_at_10": 0.9999,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 9.9972,
+              "p99_ms": 10.9855,
+              "server_p50_ms": 8.6808
+            },
+            {
+              "ef_search": "exact",
+              "name": "valid_at the past",
+              "live_facts": 20000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 11.1106,
+              "p99_ms": 12.6277,
+              "server_p50_ms": 9.7556
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

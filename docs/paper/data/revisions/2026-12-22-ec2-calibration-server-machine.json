@@ -1,0 +1,45 @@
+{
+  "started_at": "2026-12-22T04:50:23+00:00",
+  "os": "Linux",
+  "arch": "x86_64",
+  "logical_cpus": 16,
+  "versions": {
+    "hnswlib": "0.8.0",
+    "qdrant": "qdrant/qdrant:v1.20.4"
+  },
+  "runs": [
+    {
+      "revisions_per_fact": 1,
+      "facts": 1000000,
+      "engines": {
+        "hnswlib": {
+          "inserts_per_sec": 28869,
+          "queries": [
+            {
+              "name": "now",
+              "ef_search": 64,
+              "live_facts": 1000000,
+              "recall_at_10": 0.9548,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 0.1411,
+              "p99_ms": 0.1814,
+              "qps": 66450
+            },
+            {
+              "name": "now, one tenant",
+              "ef_search": 64,
+              "live_facts": 10000,
+              "recall_at_10": 1.0,
+              "wrong_results": 0,
+              "short_answers": 0,
+              "p50_ms": 6.8629,
+              "p99_ms": 9.7646,
+              "qps": 1228
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
