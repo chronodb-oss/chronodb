@@ -1,4 +1,4 @@
-.PHONY: build test lint bench sift sift-docker sift-sweep cohere-wikipedia proto proto-go proto-python proto-check proto-install server clean verify verify-pr verify-nightly verify-release
+.PHONY: build test lint bench bench-revisions sift sift-docker sift-sweep cohere-wikipedia proto proto-go proto-python proto-check proto-install server clean verify verify-pr verify-nightly verify-release
 
 DB ?= ./chronodb-data
 ADDR ?= 127.0.0.1:50051
@@ -28,6 +28,12 @@ verify-release:
 
 bench:
 	go test -bench=. -benchmem ./internal/storage/badger/ ./internal/engine/
+
+# Search quality and speed while facts keep changing (about 10 minutes, no dataset needed)
+bench-revisions:
+	@mkdir -p tmp
+	go build -o tmp/revisions ./bench/revisions
+	./tmp/revisions
 
 # SIFT1M ingestion, snapshot, recall, and temporal benchmark (requires data/sift1m/*.fvecs)
 sift:
