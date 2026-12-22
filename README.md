@@ -338,7 +338,7 @@ Compared with other engines on identical vectors:
 | 256 | 0.997 | 1.17 ms | 1.53 ms | 894 |
 | 512 | 0.999 | 2.07 ms | 2.79 ms | 502 |
 
-Loading took 13 minutes (1,265 edges/s, stored and indexed, without syncing each write). Reopening from the snapshot takes 5 seconds. Raw results of both benchmarks are in [docs/paper/data](docs/paper/data).
+Loading took 13 minutes (1,265 edges/s, stored and indexed, without syncing each write). Reopening from the snapshot takes 5 seconds.
 
 Reproduce it when `datasets/sift` is present (see [bench/sift/README.md](bench/sift/README.md)):
 

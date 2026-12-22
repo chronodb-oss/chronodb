@@ -71,7 +71,7 @@ The random changes come from one stream, so the vectors of a run depend on the r
 
 ## Results
 
-Measured on 2026-12-16 and 2026-12-22 on AWS c7i.4xlarge machines (Intel Xeon Platinum 8488C, 16 hardware threads, gp3 volumes): 1,000,000 rows of SIFT vectors, 1,000 queries, ef_search 64 unless stated. Cells give recall@10 / p50 in ms. No engine returned a wrong result. Raw files are in [docs/paper/data/revisions](../../docs/paper/data/revisions).
+Measured on 2026-12-16 and 2026-12-22 on AWS c7i.4xlarge machines (Intel Xeon Platinum 8488C, 16 hardware threads, gp3 volumes): 1,000,000 rows of SIFT vectors, 1,000 queries, ef_search 64 unless stated. Cells give recall@10 / p50 in ms. No engine returned a wrong result.
 
 **ChronoDB in-process**, result rows loaded from the store:
 
