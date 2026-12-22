@@ -39,7 +39,7 @@ Choose based on whether you optimize for **bulk load time** or **recall at a fix
 The Makefile `sift` target uses float mode with benchmark defaults. Override build quality explicitly, e.g.:
 
 ```bash
-go run ./bench/sift -data ./datasets/sift -float true -ef-construction 200 -out bench/sift/results-quality.json
+go run ./bench/sift -data ./datasets/sift -float -ef-construction 200 -out bench/sift/results-quality.json
 ```
 
 ## JSON output and comparing runs
@@ -61,7 +61,7 @@ Artifacts land under `bench/sift/results/runs/` with timestamps. Compare `index_
 To run a single configuration manually:
 
 ```bash
-go run ./bench/sift -data ./datasets/sift -float true -ef-construction 128 -out bench/sift/results-efc128.json
+go run ./bench/sift -data ./datasets/sift -float -ef-construction 128 -out bench/sift/results-efc128.json
 ```
 
 ## Future performance work (not required for correctness)

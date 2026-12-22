@@ -14,6 +14,7 @@ import (
 
 	chronodbv1 "github.com/chronodb-oss/chronodb/gen/go/chronodb/v1"
 	"github.com/chronodb-oss/chronodb/internal/engine"
+	"github.com/chronodb-oss/chronodb/internal/index/vector"
 	"github.com/chronodb-oss/chronodb/internal/server"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -24,6 +25,7 @@ const shutdownTimeout = 30 * time.Second
 func main() {
 	dir := flag.String("db", "./chronodb-data", "Badger data directory")
 	addr := flag.String("addr", "127.0.0.1:50051", "gRPC listen address")
+	vectorType := flag.String("vector-type", "", "how vectors are stored: sq8 (1 byte per number) or float32 (exact, 4 bytes); cannot change once the database holds vectors (default: what the database already uses, sq8 if new)")
 	allowInsecure := flag.Bool("allow-insecure", false, "allow non-loopback bind without CHRONODB_PASSWORD (also CHRONODB_ALLOW_INSECURE=1)")
 	tlsCert := flag.String("tls-cert", "", "TLS certificate file (enables TLS when set with -tls-key)")
 	tlsKey := flag.String("tls-key", "", "TLS private key file")
@@ -40,7 +42,7 @@ func main() {
 		log.Printf("chronod: WARNING non-loopback bind %q without CHRONODB_PASSWORD (--allow-insecure)", *addr)
 	}
 
-	db, err := engine.Open(*dir)
+	db, err := openDB(*dir, *vectorType)
 	if err != nil {
 		log.Fatalf("open: %v", err)
 	}
@@ -78,7 +80,7 @@ func main() {
 	if *tlsCert != "" {
 		tlsMode = "on"
 	}
-	log.Printf("chronod: ready db=%q addr=%q vector_nodes=%d auth=%s tls=%s", *dir, *addr, nVec, authMode, tlsMode)
+	log.Printf("chronod: ready db=%q addr=%q vector_type=%s vector_nodes=%d auth=%s tls=%s", *dir, *addr, db.VectorType(), nVec, authMode, tlsMode)
 
 	go func() {
 		if err := grpcServer.Serve(lis); err != nil {
@@ -104,6 +106,18 @@ func main() {
 	}
 	closeDB(db)
 	log.Println("shutdown complete")
+}
+
+func openDB(dir, vectorType string) (*engine.DB, error) {
+	if vectorType == "" {
+		return engine.Open(dir)
+	}
+	cfg := vector.DefaultConfig()
+	var err error
+	if cfg.Type, err = vector.ParseIndexType(vectorType); err != nil {
+		return nil, err
+	}
+	return engine.OpenWithConfig(dir, cfg)
 }
 
 func closeDB(db *engine.DB) {

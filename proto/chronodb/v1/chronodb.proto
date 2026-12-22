@@ -12,9 +12,14 @@ service ChronoDBService {
   rpc GetEdge(GetEdgeRequest) returns (GetEdgeResponse);
   rpc ListEdges(ListEdgesRequest) returns (ListEdgesResponse);
   rpc CloseEdge(CloseEdgeRequest) returns (CloseEdgeResponse);
+  // Closes an edge and opens its replacement in one atomic write.
+  rpc SupersedeEdge(SupersedeEdgeRequest) returns (SupersedeEdgeResponse);
 
   // Temporal & graph plane
   rpc GetHistory(GetHistoryRequest) returns (GetHistoryResponse);
+  // Walks the property graph breadth first along from_node -> to_node edges.
+  rpc Traverse(TraverseRequest) returns (TraverseResponse);
+  // Neighborhood in the vector index, not the property graph.
   rpc GetNeighbors(GetNeighborsRequest) returns (GetNeighborsResponse);
   rpc CompareSnapshots(CompareSnapshotsRequest) returns (CompareSnapshotsResponse);
 
@@ -41,6 +46,15 @@ service ChronoDBService {
 //   - commit_t is Unix nanoseconds (transaction time).
 //   - Validity is the half-open interval [valid_from, valid_to); valid_to = 0 on ingest means
 //     "current" (open-ended).
+//   - as_of selects the database state at a transaction time; 0 means the latest state. Times in
+//     the future are rejected, because their answer could still change.
+
+// Tag is an exact-match attribute. An edge may carry several values for one key.
+message Tag {
+  string key = 1; // Not empty, and without ':'
+  string value = 2;
+}
+
 message Edge {
   uint64 id = 1;
   repeated float vector = 2 [packed = true];
@@ -49,10 +63,17 @@ message Edge {
   bytes payload = 5;
 
   // UI/Graph Metadata
-  string relation = 6;      // Type of link (e.g., "DeviceID", "UserAction")
-  uint64 from_node = 7;     // Source for graph visualization (optional)
-  uint64 to_node = 8;       // Target for graph visualization (optional)
-  int64 commit_t = 9;       // Transaction time, Unix nanoseconds
+  // Type of link (e.g., "works_at"); empty means none. A database holds up to 65,535 distinct
+  // names. Edges written before names were recorded return a number until their name is written
+  // again.
+  string relation = 6;
+  uint64 from_node = 7;     // Graph source; the edge's own id when unset
+  uint64 to_node = 8;       // Graph target; the edge's own id when unset
+  int64 commit_t = 9;       // Transaction time, Unix nanoseconds; assigned by the server
+  // Transaction time at which this version was replaced or retracted; 0 while it is the latest.
+  // Only set by GetHistory.
+  int64 superseded_t = 10;
+  repeated Tag tags = 11;
 }
 
 message IngestRequest {
@@ -67,6 +88,11 @@ message SearchRequest {
   repeated float query_vector = 1 [packed = true];
   int32 k = 2;
   int64 valid_at = 3; // Unix seconds; 0 means now
+  int64 as_of = 4;    // Unix nanoseconds; 0 means the latest state
+  repeated Tag tags = 5; // Only return edges that carry all of these
+  // Also walk the graph this many hops out from both ends of every result, up to 3, at the same
+  // valid_at and as_of. The tags do not restrict the walk.
+  uint32 expand_depth = 6;
 }
 
 message SearchResult {
@@ -76,14 +102,54 @@ message SearchResult {
   int64 valid_from = 4;
   int64 valid_to = 5;
   int64 commit_t = 6;
+  string relation = 7;
+  uint64 from_node = 8;
+  uint64 to_node = 9;
+  repeated Tag tags = 10;
 }
 
 message SearchResponse {
   repeated SearchResult results = 1;
+  // Edges reached by expand_depth, nearest first, without their vectors. Results whose edges lie
+  // on the walk appear here too.
+  repeated TraversedEdge expanded = 2;
+  bool expanded_truncated = 3; // The walk found more than fits in a response
+}
+
+enum Direction {
+  DIRECTION_OUT = 0;  // from_node to to_node
+  DIRECTION_IN = 1;   // to_node to from_node
+  DIRECTION_BOTH = 2;
+}
+
+message TraverseRequest {
+  repeated uint64 start_nodes = 1; // Node ids, as in from_node and to_node
+  uint32 depth = 2;                // Hops to follow, up to 10; 0 means 1
+  int64 valid_at = 3;              // Unix seconds; 0 means now
+  int64 as_of = 4;                 // Unix nanoseconds; 0 means the latest state
+  repeated string relations = 5;   // Follow only these; empty means all
+  Direction direction = 6;
+  uint32 limit = 7;                // Most edges to return; 0 means 1,000, the maximum is 10,000
+  bool include_vectors = 8;        // Vectors are left out unless set
+}
+
+message TraverseResponse {
+  // Each edge once, nearest first. Edges stored without from_node and to_node are skipped.
+  repeated TraversedEdge edges = 1;
+  // The limit, or the response size limit of about 3 MiB, cut the walk short.
+  bool truncated = 2;
+}
+
+message TraversedEdge {
+  Edge edge = 1;
+  uint32 hop = 2; // 1 for edges at a start node
 }
 
 message DeleteRequest {
   repeated uint64 ids = 1;
+  // false erases the edges and their whole history, and their ids may be reused.
+  // true withdraws them from current results but keeps them readable with as_of.
+  bool keep_history = 2;
 }
 
 message DeleteResponse {
@@ -93,6 +159,7 @@ message DeleteResponse {
 message GetEdgeRequest {
   uint64 id = 1;
   int64 valid_at = 2;
+  int64 as_of = 3; // Unix nanoseconds; 0 means the latest state
 }
 
 message GetEdgeResponse {
@@ -103,6 +170,9 @@ message ListEdgesRequest {
   uint32 limit = 1;
   uint64 offset = 2;
   int64 valid_at = 3;
+  // Unix nanoseconds; 0 means the latest state. Pass the same as_of for every page to keep
+  // concurrent writes from shifting the offsets.
+  int64 as_of = 4;
 }
 
 message ListEdgesResponse {
@@ -113,11 +183,24 @@ message ListEdgesResponse {
 message CloseEdgeRequest {
   uint64 id = 1;
   int64 valid_to = 2;
-  int64 commit_t = 3;
+  int64 commit_t = 3; // Ignored; the server assigns commit times
 }
 
 message CloseEdgeResponse {
   bool closed = 1;
+}
+
+message SupersedeEdgeRequest {
+  uint64 id = 1; // Edge to close
+  int64 at = 2;  // Unix seconds at which the successor takes over; 0 means now
+  // The replacement. Its vector is required. relation, from_node, to_node, valid_to and tags are
+  // inherited from the closed edge when unset. id and valid_from must be unset.
+  Edge successor = 3;
+}
+
+message SupersedeEdgeResponse {
+  uint64 id = 1;       // ID of the successor
+  int64 commit_t = 2;  // Transaction time of the close and the new edge
 }
 
 message GetHistoryRequest {
@@ -125,7 +208,7 @@ message GetHistoryRequest {
 }
 
 message GetHistoryResponse {
-  repeated Edge versions = 1; // Ordered by commit_t
+  repeated Edge versions = 1; // Every version the database has held, oldest commit_t first
 }
 
 message GetNeighborsRequest {
@@ -181,7 +264,7 @@ message GetStatsResponse {
   uint32 hnsw_layers = 2;
   uint64 disk_usage_bytes = 3;
   float uptime_seconds = 4;
-  map<string, uint64> relation_distribution = 5; // e.g., "device_id": 10000
+  map<string, uint64> relation_distribution = 5; // e.g., "works_at": 10000; "" counts edges without one
 }
 
 message HealthRequest {}

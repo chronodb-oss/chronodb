@@ -72,3 +72,25 @@ func TestAttributeFilterHelper(t *testing.T) {
 		t.Fatalf("map: %+v", m)
 	}
 }
+
+func TestStoreInFloat32Database(t *testing.T) {
+	cfg := vector.DefaultConfig()
+	cfg.Type = vector.HNSW_FLAT
+	db, err := engine.OpenWithConfig(t.TempDir(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	m := New(db, NewMockEmbedder(16, nil))
+	id, err := m.Store("hello", 1, 2, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := m.Recall("hello", engine.QueryOptions{K: 1, ValidAt: vector.NoTemporalFilter})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Hits) != 1 || res.Hits[0].Edge.ID != id {
+		t.Errorf("recall = %+v, want edge %d", res.Hits, id)
+	}
+}

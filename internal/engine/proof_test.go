@@ -90,7 +90,7 @@ func TestRecallVsTimeDecay(t *testing.T) {
 		v := vector.QuantizeSQ8(vectorForID(id, dim))
 		bg.Add(hnsw.MakeNode(id, v))
 	}
-	raw := bg.SearchWithDistance(q8, proofRecallK)
+	raw := bg.Search(q8, proofRecallK, hnsw.Filter{})
 	var baselineIDs []uint64
 	for _, r := range raw {
 		if r.Key <= uint64(proofRecallValid) {

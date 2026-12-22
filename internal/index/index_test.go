@@ -13,7 +13,6 @@ func TestCompositeIndexerAddAndNeighbors(t *testing.T) {
 	s := testStore(t)
 	r := attribute.NewRegistry(s)
 	idx := NewCompositeIndexer(s, r)
-	t.Cleanup(func() { idx.Close() })
 
 	e := &core.Edge{ID: 1, Source: 5, Target: 7, Relation: 2, ValidTo: core.CurrentValidTo}
 	if err := idx.AddEdge(e); err != nil {
@@ -32,8 +31,7 @@ func TestCompositeIndexerAddAndNeighbors(t *testing.T) {
 func TestBruteForceQuery(t *testing.T) {
 	s := testStore(t)
 	reg := attribute.NewRegistry(s)
-	bm := attribute.NewBitmapIndex(reg, s)
-	t.Cleanup(func() { bm.Close() })
+	bm := attribute.NewBitmapIndex(reg)
 
 	kid, err := reg.InternKey("tier")
 	if err != nil {
@@ -51,7 +49,7 @@ func TestBruteForceQuery(t *testing.T) {
 	if err := s.PutEdge(e); err != nil {
 		t.Fatal(err)
 	}
-	if err := bm.AddEdge(e); err != nil {
+	if err := bm.Apply(e, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -83,8 +81,7 @@ func TestBruteForceQuery(t *testing.T) {
 func TestBruteForceEmptyFilter(t *testing.T) {
 	s := testStore(t)
 	reg := attribute.NewRegistry(s)
-	bm := attribute.NewBitmapIndex(reg, s)
-	t.Cleanup(func() { bm.Close() })
+	bm := attribute.NewBitmapIndex(reg)
 	_, err := BruteForceQuery(bm, s, nil, 0, 0)
 	if err != attribute.ErrEmptyFilter {
 		t.Fatalf("expected ErrEmptyFilter, got %v", err)
@@ -94,8 +91,7 @@ func TestBruteForceEmptyFilter(t *testing.T) {
 func TestBruteForceOverflow(t *testing.T) {
 	s := testStore(t)
 	reg := attribute.NewRegistry(s)
-	bm := attribute.NewBitmapIndex(reg, s)
-	t.Cleanup(func() { bm.Close() })
+	bm := attribute.NewBitmapIndex(reg)
 	_, err := BruteForceQuery(bm, s, map[uint32]string{1: "x"}, 0, 1<<32+1)
 	if err != ErrPhase1IDOverflow {
 		t.Fatalf("expected ErrPhase1IDOverflow, got %v", err)
@@ -106,7 +102,6 @@ func TestCompositeVectorSearchFused(t *testing.T) {
 	s := testStore(t)
 	r := attribute.NewRegistry(s)
 	idx := NewCompositeIndexer(s, r)
-	t.Cleanup(func() { idx.Close() })
 
 	kid, err := r.InternKey("kind")
 	if err != nil {

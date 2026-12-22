@@ -15,7 +15,7 @@ TS="$(date +%Y%m%d-%H%M%S)"
 for EFC in 64 128 200; do
   OUT="${OUT_DIR}/sift-float-efc${EFC}-${TS}.json"
   echo "=== ef_construction=${EFC} -> ${OUT}"
-  go run ./bench/sift -data "${DATA_DIR}" -float true -ef-construction "${EFC}" -out "${OUT}"
+  go run ./bench/sift -data "${DATA_DIR}" -float -ef-construction "${EFC}" -out "${OUT}"
 done
 
 echo ""

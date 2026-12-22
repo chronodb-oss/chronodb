@@ -10,10 +10,16 @@ var (
 	PrefixReverseGraph = []byte("r:")
 	PrefixTemporal     = []byte("t:")
 	PrefixCommit       = []byte("c:")
+	// Transaction-time history (see versions.go)
+	PrefixVersion          = []byte("v:") // v:<EdgeID 8B><CommitT 8B> -> superseded version
+	PrefixPastGraph        = []byte("G:") // g: layout, for adjacency the current version lost
+	PrefixPastReverseGraph = []byte("R:") // r: layout, likewise
 	// Attribute / tag index (Step 2)
 	PrefixRegistryTag = []byte("a:") // a:<tagID 4B> -> "key:value" string
 	PrefixKeyName     = []byte("k:") // k:<keyID 4B> -> attribute key name
-	PrefixBitmap      = []byte("b:") // b:<tagID 4B> -> serialized Roaring Bitmap of EdgeIDs
+	PrefixRelation    = []byte("n:") // n:<relation 2B> -> relation name
+	PrefixMeta        = []byte("m:") // m:<name> -> database-wide setting
+	PrefixBitmap      = []byte("b:") // legacy persisted tag bitmaps; dropped on open
 )
 
 // EncodeEdgeKey returns the primary key: e:<EdgeID 8B>
@@ -43,11 +49,16 @@ func EncodeGraphKeyLegacy(source uint64, relation uint16, target uint64) []byte 
 // EncodeGraphKey returns the forward adjacency key:
 // g:<Source 8B><Relation 2B><Target 8B><EdgeID 8B>.
 func EncodeGraphKey(source uint64, relation uint16, target uint64, edgeID uint64) []byte {
+	return encodeAdjacency(PrefixGraph, source, relation, target, edgeID)
+}
+
+// encodeAdjacency returns <prefix 2B><near 8B><Relation 2B><far 8B><EdgeID 8B>.
+func encodeAdjacency(prefix []byte, near uint64, relation uint16, far uint64, edgeID uint64) []byte {
 	buf := make([]byte, 2+8+2+8+8)
-	copy(buf, PrefixGraph)
-	binary.BigEndian.PutUint64(buf[2:], source)
+	copy(buf, prefix)
+	binary.BigEndian.PutUint64(buf[2:], near)
 	binary.BigEndian.PutUint16(buf[10:], relation)
-	binary.BigEndian.PutUint64(buf[12:], target)
+	binary.BigEndian.PutUint64(buf[12:], far)
 	binary.BigEndian.PutUint64(buf[20:], edgeID)
 	return buf
 }
@@ -81,13 +92,7 @@ func EncodeReverseGraphKeyLegacy(target uint64, relation uint16, source uint64) 
 // EncodeReverseGraphKey returns the reverse adjacency key:
 // r:<Target 8B><Relation 2B><Source 8B><EdgeID 8B>.
 func EncodeReverseGraphKey(target uint64, relation uint16, source uint64, edgeID uint64) []byte {
-	buf := make([]byte, 2+8+2+8+8)
-	copy(buf, PrefixReverseGraph)
-	binary.BigEndian.PutUint64(buf[2:], target)
-	binary.BigEndian.PutUint16(buf[10:], relation)
-	binary.BigEndian.PutUint64(buf[12:], source)
-	binary.BigEndian.PutUint64(buf[20:], edgeID)
-	return buf
+	return encodeAdjacency(PrefixReverseGraph, target, relation, source, edgeID)
 }
 
 // DecodeReverseGraphKey extracts target, relation, source from an r: key.
@@ -139,18 +144,18 @@ func DecodeCommitKey(key []byte) (commitT int64, id uint64) {
 }
 
 // GraphPrefixForSource returns the prefix to iterate all outgoing edges of a source node.
-func GraphPrefixForSource(source uint64) []byte {
-	buf := make([]byte, 2+8)
-	copy(buf, PrefixGraph)
-	binary.BigEndian.PutUint64(buf[2:], source)
-	return buf
-}
+func GraphPrefixForSource(source uint64) []byte { return AdjacencyPrefix(PrefixGraph, source) }
 
 // ReverseGraphPrefixForTarget returns the prefix to iterate all incoming edges of a target node.
 func ReverseGraphPrefixForTarget(target uint64) []byte {
+	return AdjacencyPrefix(PrefixReverseGraph, target)
+}
+
+// AdjacencyPrefix returns the prefix of node's entries in the g:, r:, G: or R: family.
+func AdjacencyPrefix(family []byte, node uint64) []byte {
 	buf := make([]byte, 2+8)
-	copy(buf, PrefixReverseGraph)
-	binary.BigEndian.PutUint64(buf[2:], target)
+	copy(buf, family)
+	binary.BigEndian.PutUint64(buf[2:], node)
 	return buf
 }
 
@@ -179,6 +184,14 @@ func EncodeKeyNameKey(keyID uint32) []byte {
 func DecodeKeyNameKey(key []byte) uint32 {
 	return binary.BigEndian.Uint32(key[2:])
 }
+
+// EncodeRelationKey returns n:<relation 2B> for the relation dictionary.
+func EncodeRelationKey(id uint16) []byte {
+	return binary.BigEndian.AppendUint16([]byte("n:"), id)
+}
+
+// DecodeRelationKey extracts the relation ID from an n: key.
+func DecodeRelationKey(key []byte) uint16 { return binary.BigEndian.Uint16(key[2:]) }
 
 // EncodeBitmapKey returns b:<tagID 4B> for a Roaring Bitmap of edge IDs.
 func EncodeBitmapKey(tagID uint32) []byte {

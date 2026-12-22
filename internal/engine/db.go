@@ -5,11 +5,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 
-	"github.com/chronodb-oss/chronodb/internal/core"
 	"github.com/chronodb-oss/chronodb/internal/index"
 	"github.com/chronodb-oss/chronodb/internal/index/attribute"
 	"github.com/chronodb-oss/chronodb/internal/index/vector"
@@ -31,23 +32,38 @@ type DB struct {
 	idx   *index.CompositeIndexer
 	ids   *IDGen
 	dir   string
+	typ   vector.IndexType
 }
+
+// VectorType returns how this database stores vectors.
+func (db *DB) VectorType() vector.IndexType { return db.typ }
 
 // Open opens or creates a database at dir, hydrates the registry and vector index,
-// and seeds the monotonic ID generator from the max existing edge ID.
+// and seeds the monotonic ID generator from the max existing edge ID. It keeps the vector type
+// the database already uses; a new one uses SQ8.
 func Open(dir string) (*DB, error) {
-	return OpenWithConfig(dir, vector.DefaultConfig())
+	return open(dir, vector.DefaultConfig(), nil, badger.DefaultOpenOptions())
 }
 
-// OpenWithConfig opens or creates a database using the given vector index configuration.
+// OpenWithConfig opens or creates a database using the given vector index configuration. It
+// returns ErrVectorType if the database holds vectors of a type other than cfg.Type.
 func OpenWithConfig(dir string, cfg vector.IndexConfig) (*DB, error) {
 	return OpenWithConfigAndStore(dir, cfg, badger.DefaultOpenOptions())
 }
 
 // OpenWithConfigAndStore opens a database with explicit Badger store options (e.g. SyncWrites: false for benchmarks).
 func OpenWithConfigAndStore(dir string, cfg vector.IndexConfig, st badger.OpenOptions) (*DB, error) {
+	return open(dir, cfg, &cfg.Type, st)
+}
+
+// open opens dir with cfg, except that typ decides the vector type (see resolveVectorType).
+func open(dir string, cfg vector.IndexConfig, typ *vector.IndexType, st badger.OpenOptions) (*DB, error) {
 	store, err := badger.OpenWithOptions(dir, st)
 	if err != nil {
+		return nil, fmt.Errorf("engine open: %w", err)
+	}
+	if cfg.Type, err = resolveVectorType(store, typ); err != nil {
+		_ = store.Close()
 		return nil, fmt.Errorf("engine open: %w", err)
 	}
 	reg := attribute.NewRegistry(store)
@@ -56,131 +72,59 @@ func OpenWithConfigAndStore(dir string, cfg vector.IndexConfig, st badger.OpenOp
 		return nil, fmt.Errorf("registry hydrate: %w", err)
 	}
 	idx := index.NewCompositeIndexerWithConfig(store, reg, cfg)
-	snapPath := filepath.Join(dir, hnswSnapshotFile)
-	if _, statErr := os.Stat(snapPath); statErr == nil {
-		f, err := os.Open(snapPath)
-		if err != nil {
-			idx.Close()
-			_ = store.Close()
-			return nil, fmt.Errorf("open snapshot: %w", err)
-		}
-		_, impErr := idx.Vectors().ImportSnapshot(f)
-		_ = f.Close()
-		if impErr != nil {
-			// Failed import does not apply partial graph/meta to the index (see
-			// TemporalVectorIndex.ImportSnapshot). Replace with a fresh index and
-			// rebuild from e: keys; Hydrate is a single ordered scan, and Add
-			// replaces by edge ID if the same key appears twice.
-			idx.SetVectors(vector.NewTemporalVectorIndexFromConfig(cfg))
-			if err := vector.Hydrate(store, idx.Vectors()); err != nil {
-				idx.Close()
-				_ = store.Close()
-				return nil, fmt.Errorf("vector hydrate after bad snapshot: %w", err)
-			}
-		} else {
-			last := idx.Vectors().MaxCommitT()
-			if err := store.StreamEdgesAfterCommit(last, func(e *core.Edge) error {
-				if len(e.Vector) == 0 && len(e.VectorFloat) == 0 {
-					return nil
-				}
-				return idx.Vectors().Add(e)
-			}); err != nil {
-				idx.Close()
-				_ = store.Close()
-				return nil, fmt.Errorf("vector delta catch-up: %w", err)
-			}
-		}
-	} else if errors.Is(statErr, os.ErrNotExist) {
-		if err := vector.Hydrate(store, idx.Vectors()); err != nil {
-			idx.Close()
-			_ = store.Close()
-			return nil, fmt.Errorf("vector hydrate: %w", err)
-		}
-	} else {
-		idx.Close()
+	fail := func(what string, err error) (*DB, error) {
+		reg.Close()
 		_ = store.Close()
-		return nil, fmt.Errorf("stat snapshot: %w", statErr)
+		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 	if _, err := store.MigrateLegacyGraphKeys(); err != nil {
-		idx.Close()
-		_ = store.Close()
-		return nil, fmt.Errorf("migrate legacy graph keys: %w", err)
+		return fail("migrate legacy graph keys", err)
 	}
-	if err := reconcileVectors(store, idx.Vectors()); err != nil {
-		idx.Close()
-		_ = store.Close()
-		return nil, fmt.Errorf("reconcile vectors: %w", err)
+	if _, err := store.DropLegacyBitmaps(); err != nil {
+		return fail("drop legacy bitmaps", err)
 	}
-	existing, err := scanEdgeIDs(store)
+	ids, err := loadIndexes(idx, filepath.Join(dir, hnswSnapshotFile))
 	if err != nil {
-		idx.Close()
-		_ = store.Close()
-		return nil, err
+		return fail("load indexes", err)
 	}
 	return &DB{
 		store: store,
 		reg:   reg,
 		idx:   idx,
-		ids:   NewIDGen(existing),
+		ids:   NewIDGen(ids),
 		dir:   dir,
+		typ:   cfg.Type,
 	}, nil
 }
 
-func scanEdgeIDs(store *badger.Store) ([]uint64, error) {
-	var ids []uint64
-	err := store.StreamKeys(badger.PrefixEdge, func(k, _ []byte) error {
-		if len(k) < 10 {
-			return nil
-		}
-		ids = append(ids, badger.DecodeEdgeKey(k))
-		return nil
-	})
-	return ids, err
-}
-
-// reconcileVectors makes the in-memory vector index match stored edges that have vectors:
-// removes ghosts (in index but not in store) and indexes missing stored edges.
-func reconcileVectors(store *badger.Store, vecs *vector.TemporalVectorIndex) error {
-	stored := make(map[uint64]*core.Edge)
-	err := store.StreamEdgesByPrefix(badger.PrefixEdge, 0, func(e *core.Edge) error {
-		if len(e.Vector) == 0 && len(e.VectorFloat) == 0 {
-			return nil
-		}
-		stored[e.ID] = e
-		return nil
-	})
+// loadIndexes builds the in-memory indexes, starting from the snapshot at snapPath when it is
+// usable. The snapshot only saves time, so a missing or damaged one means a full rebuild.
+func loadIndexes(idx *index.CompositeIndexer, snapPath string) ([]uint64, error) {
+	f, err := os.Open(snapPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return idx.Load(nil)
+	}
 	if err != nil {
-		return err
+		return nil, fmt.Errorf("open snapshot: %w", err)
 	}
-	for _, id := range vecs.IndexedIDs() {
-		if _, ok := stored[id]; !ok {
-			vecs.Remove(id)
-		}
+	ids, err := idx.Load(f)
+	_ = f.Close() // read-only
+	if err != nil {
+		log.Printf("engine: cannot use vector snapshot, rebuilding from the store: %v", err)
+		return idx.Load(nil)
 	}
-	for id, e := range stored {
-		if vecs.Has(id) {
-			continue
-		}
-		if err := vecs.Add(e); err != nil {
-			return fmt.Errorf("re-index edge %d: %w", id, err)
-		}
-	}
-	return nil
+	return ids, nil
 }
 
-// Close writes the HNSW snapshot (atomic rename), stops the composite indexer (flushes bitmap
-// merge operators), then closes the registry hook and Badger. Every step runs even if an
-// earlier one fails; the returned error joins all failures. A failed snapshot is not data
-// loss (the next Open replays edges committed after the previous snapshot), but it is reported.
+// Close writes the HNSW snapshot (atomic rename), then closes the registry hook and Badger.
+// Every step runs even if an earlier one fails; the returned error joins all failures. A failed
+// snapshot is not data loss (the next Open rebuilds from the store), but it is reported.
 func (db *DB) Close() error {
 	var errs []error
 	if db.dir != "" && db.idx != nil {
 		if err := db.writeSnapshot(); err != nil {
 			errs = append(errs, fmt.Errorf("write hnsw snapshot: %w", err))
 		}
-	}
-	if db.idx != nil {
-		db.idx.Close()
 	}
 	if db.reg != nil {
 		db.reg.Close()
@@ -256,9 +200,12 @@ func (db *DB) ObserveEdgeID(id uint64) { db.ids.Observe(id) }
 // ReleaseEdgeID returns an ID to the free pool after deletion.
 func (db *DB) ReleaseEdgeID(id uint64) { db.ids.Release(id) }
 
-// ReconcileVectors forces store↔index consistency (e.g. after RestoreSnapshot).
-func (db *DB) ReconcileVectors() error {
-	return reconcileVectors(db.store, db.idx.Vectors())
+// RestoreVectorSnapshot rebuilds the indexes starting from a vector snapshot, then corrects
+// them against the store, so closes and deletes made since the snapshot still hold. Searches
+// see the previous indexes until the new ones are ready, and keep them if the restore fails.
+func (db *DB) RestoreVectorSnapshot(r io.Reader) error {
+	_, err := db.idx.Load(r)
+	return err
 }
 
 // Executor builds the fused-query executor for this database.

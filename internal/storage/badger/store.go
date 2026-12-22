@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/chronodb-oss/chronodb/internal/core"
 	bg "github.com/dgraph-io/badger/v4"
@@ -55,70 +54,6 @@ func (s *Store) DB() *bg.DB {
 	return s.db
 }
 
-// PutEdge atomically writes an edge and all five index keys in a single transaction.
-// Graph index values (g: and r:) are enriched with ValidFrom/ValidTo so iterators
-// can filter temporally without loading the full Edge blob.
-// When replacing an existing edge, previous t:/c:/g:/r: keys for that edge ID are removed
-// so DeleteEdge can use exact-key deletes (no full c: prefix scan).
-func (s *Store) PutEdge(e *core.Edge) error {
-	data, err := core.Marshal(e)
-	if err != nil {
-		return fmt.Errorf("marshal edge: %w", err)
-	}
-
-	graphVal := EncodeGraphValue(e.ID, e.ValidFrom, e.ValidTo)
-
-	return s.db.Update(func(txn *bg.Txn) error {
-		prev, err := getEdgeInTxn(txn, e.ID)
-		if err != nil {
-			return err
-		}
-		return putEdgeInTxn(txn, e, prev, data, graphVal)
-	})
-}
-
-func getEdgeInTxn(txn *bg.Txn, id uint64) (*core.Edge, error) {
-	item, err := txn.Get(EncodeEdgeKey(id))
-	if err != nil {
-		if errors.Is(err, bg.ErrKeyNotFound) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	var edge *core.Edge
-	err = item.Value(func(val []byte) error {
-		edge, err = core.Unmarshal(val)
-		return err
-	})
-	return edge, err
-}
-
-func putEdgeInTxn(txn *bg.Txn, e, prev *core.Edge, data, graphVal []byte) error {
-	if prev != nil {
-		if err := deleteSecondaryKeys(txn, prev); err != nil {
-			return err
-		}
-	}
-	// Drop a legacy 20-byte key only when it belongs to this edge ID (never another version).
-	_ = deleteLegacyGraphIfOwned(txn, e)
-	if err := txn.Set(EncodeEdgeKey(e.ID), data); err != nil {
-		return err
-	}
-	if err := txn.Set(EncodeGraphKey(e.Source, e.Relation, e.Target, e.ID), graphVal); err != nil {
-		return err
-	}
-	if err := txn.Set(EncodeReverseGraphKey(e.Target, e.Relation, e.Source, e.ID), graphVal); err != nil {
-		return err
-	}
-	if err := txn.Set(EncodeTemporalKey(e.ValidFrom, e.ID), nil); err != nil {
-		return err
-	}
-	if err := txn.Set(EncodeCommitKey(e.CommitT, e.ID), nil); err != nil {
-		return err
-	}
-	return nil
-}
-
 func deleteLegacyGraphIfOwned(txn *bg.Txn, e *core.Edge) error {
 	fk := EncodeGraphKeyLegacy(e.Source, e.Relation, e.Target)
 	if item, err := txn.Get(fk); err == nil {
@@ -154,82 +89,13 @@ func deleteSecondaryKeys(txn *bg.Txn, e *core.Edge) error {
 	return txn.Delete(EncodeCommitKey(e.CommitT, e.ID))
 }
 
-// PutEdgesBatch writes many edges using a Badger WriteBatch (fewer fsyncs than one Update per edge).
-func (s *Store) PutEdgesBatch(edges []*core.Edge) error {
-	if len(edges) == 0 {
-		return nil
-	}
-	// Resolve previous versions in a read txn so we can drop stale secondary keys.
-	prev := make([]*core.Edge, len(edges))
-	err := s.db.View(func(txn *bg.Txn) error {
-		for i, e := range edges {
-			p, err := getEdgeInTxn(txn, e.ID)
-			if err != nil {
-				return err
-			}
-			prev[i] = p
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	wb := s.db.NewWriteBatch()
-	defer wb.Cancel()
-	for i, e := range edges {
-		data, err := core.Marshal(e)
-		if err != nil {
-			return fmt.Errorf("marshal edge: %w", err)
-		}
-		graphVal := EncodeGraphValue(e.ID, e.ValidFrom, e.ValidTo)
-		if p := prev[i]; p != nil {
-			if err := wb.Delete(EncodeGraphKey(p.Source, p.Relation, p.Target, p.ID)); err != nil {
-				return err
-			}
-			if err := wb.Delete(EncodeReverseGraphKey(p.Target, p.Relation, p.Source, p.ID)); err != nil {
-				return err
-			}
-			if err := wb.Delete(EncodeTemporalKey(p.ValidFrom, p.ID)); err != nil {
-				return err
-			}
-			if err := wb.Delete(EncodeCommitKey(p.CommitT, p.ID)); err != nil {
-				return err
-			}
-		}
-		if err := wb.Set(EncodeEdgeKey(e.ID), data); err != nil {
-			return err
-		}
-		if err := wb.Set(EncodeGraphKey(e.Source, e.Relation, e.Target, e.ID), graphVal); err != nil {
-			return err
-		}
-		if err := wb.Set(EncodeReverseGraphKey(e.Target, e.Relation, e.Source, e.ID), graphVal); err != nil {
-			return err
-		}
-		if err := wb.Set(EncodeTemporalKey(e.ValidFrom, e.ID), nil); err != nil {
-			return err
-		}
-		if err := wb.Set(EncodeCommitKey(e.CommitT, e.ID), nil); err != nil {
-			return err
-		}
-	}
-	return wb.Flush()
-}
-
 // GetEdge performs a point lookup by edge ID.
 func (s *Store) GetEdge(id uint64) (*core.Edge, error) {
 	var edge *core.Edge
 	err := s.db.View(func(txn *bg.Txn) error {
-		item, err := txn.Get(EncodeEdgeKey(id))
-		if err != nil {
-			if errors.Is(err, bg.ErrKeyNotFound) {
-				return ErrEdgeNotFound
-			}
-			return err
-		}
-		return item.Value(func(val []byte) error {
-			edge, err = core.Unmarshal(val)
-			return err
-		})
+		var err error
+		edge, err = EdgeInTxn(txn, id)
+		return err
 	})
 	return edge, err
 }
@@ -366,34 +232,6 @@ func (s *Store) ListEdgesByPrefix(prefix []byte, limit int) ([]*core.Edge, error
 	return edges, err
 }
 
-// ListCommitTimesForEdgeID returns all commit timestamps recorded in the c: index for this edge ID,
-// sorted ascending with duplicates removed. Used for lineage; only the latest edge blob is stored at e:<id>.
-func (s *Store) ListCommitTimesForEdgeID(edgeID uint64) ([]int64, error) {
-	var ts []int64
-	err := s.StreamKeys(PrefixCommit, func(k, _ []byte) error {
-		ct, id := DecodeCommitKey(k)
-		if id != edgeID {
-			return nil
-		}
-		ts = append(ts, ct)
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	if len(ts) <= 1 {
-		return ts, nil
-	}
-	slices.Sort(ts)
-	out := ts[:1]
-	for i := 1; i < len(ts); i++ {
-		if ts[i] != out[len(out)-1] {
-			out = append(out, ts[i])
-		}
-	}
-	return out, nil
-}
-
 // RelationHistogram counts edges by Relation field (uint16), scanning all e: keys.
 func (s *Store) RelationHistogram() (map[uint16]uint64, error) {
 	h := make(map[uint16]uint64)
@@ -438,48 +276,6 @@ func (s *Store) StreamEdgesAfterCommit(lastCommitT int64, fn func(*core.Edge) er
 		}
 		return nil
 	})
-}
-
-// DeleteEdge removes one edge row and all secondary index entries for that edge ID.
-// Returns the deleted edge for index cleanup, plus a boolean indicating whether it existed.
-func (s *Store) DeleteEdge(id uint64) (*core.Edge, bool, error) {
-	var deleted *core.Edge
-	err := s.db.Update(func(txn *bg.Txn) error {
-		item, err := txn.Get(EncodeEdgeKey(id))
-		if err != nil {
-			if errors.Is(err, bg.ErrKeyNotFound) {
-				return nil
-			}
-			return err
-		}
-		if err := item.Value(func(v []byte) error {
-			e, uerr := core.Unmarshal(v)
-			if uerr != nil {
-				return uerr
-			}
-			deleted = e
-			return nil
-		}); err != nil {
-			return err
-		}
-		if deleted == nil {
-			return nil
-		}
-		if err := txn.Delete(EncodeEdgeKey(id)); err != nil {
-			return err
-		}
-		if err := deleteSecondaryKeys(txn, deleted); err != nil {
-			return err
-		}
-		return deleteLegacyGraphIfOwned(txn, deleted)
-	})
-	if err != nil {
-		return nil, false, err
-	}
-	if deleted == nil {
-		return nil, false, nil
-	}
-	return deleted, true, nil
 }
 
 // MigrateLegacyGraphKeys rewrites 20-byte g:/r: keys (pre edge-ID suffix) into 28-byte keys.

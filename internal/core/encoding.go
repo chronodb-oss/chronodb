@@ -23,17 +23,22 @@ var (
 	ErrCorruptData    = errors.New("core: corrupt data in variable-length section")
 )
 
+// MarshalSize returns len(Marshal(e)) without encoding.
+func MarshalSize(e *Edge) int {
+	n := fixedSize + 4 + len(e.AttrIDs)*4 + 4 + len(e.Vector) + 4 + len(e.Payload)
+	if len(e.VectorFloat) > 0 {
+		n += 4 + len(e.VectorFloat)*4
+	}
+	return n
+}
+
 // Marshal serializes an Edge into a compact binary representation.
 func Marshal(e *Edge) ([]byte, error) {
 	attrLen := len(e.AttrIDs)
 	vecLen := len(e.Vector)
 	payLen := len(e.Payload)
 	floatN := len(e.VectorFloat)
-	floatBytes := 0
-	if floatN > 0 {
-		floatBytes = 4 + floatN*4
-	}
-	buf := make([]byte, fixedSize+4+attrLen*4+4+vecLen+4+payLen+floatBytes)
+	buf := make([]byte, MarshalSize(e))
 
 	off := 0
 	binary.BigEndian.PutUint64(buf[off:], e.ID)
@@ -82,7 +87,12 @@ func Marshal(e *Edge) ([]byte, error) {
 }
 
 // Unmarshal deserializes a binary blob back into an Edge.
-func Unmarshal(data []byte) (*Edge, error) {
+func Unmarshal(data []byte) (*Edge, error) { return unmarshal(data, true) }
+
+// UnmarshalIndexed is Unmarshal without copying the payload, for scans that only feed indexes.
+func UnmarshalIndexed(data []byte) (*Edge, error) { return unmarshal(data, false) }
+
+func unmarshal(data []byte, withPayload bool) (*Edge, error) {
 	if len(data) < fixedSize+4+4+4 {
 		return nil, fmt.Errorf("%w: need at least %d bytes, got %d", ErrBufferTooSmall, fixedSize+12, len(data))
 	}
@@ -145,7 +155,7 @@ func Unmarshal(data []byte) (*Edge, error) {
 	if off+payLen > len(data) {
 		return nil, fmt.Errorf("%w: payload length %d exceeds remaining %d bytes", ErrCorruptData, payLen, len(data)-off)
 	}
-	if payLen > 0 {
+	if payLen > 0 && withPayload {
 		e.Payload = make([]byte, payLen)
 		copy(e.Payload, data[off:off+payLen])
 	}

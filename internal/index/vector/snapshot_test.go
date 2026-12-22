@@ -22,15 +22,8 @@ func TestTemporalSnapshotRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	tv2 := NewTemporalVectorIndex()
-	last, err := tv2.ImportSnapshot(&buf)
-	if err != nil {
+	if err := tv2.ImportSnapshot(&buf); err != nil {
 		t.Fatal(err)
-	}
-	if last != 100 {
-		t.Fatalf("lastCommit %d", last)
-	}
-	if tv2.MaxCommitT() != 100 {
-		t.Fatalf("MaxCommitT %d", tv2.MaxCommitT())
 	}
 	res, err := tv2.Search([]float32{0.1, 0.2, 0.3, 0.4}, 5, NoTemporalFilter, nil)
 	if err != nil {

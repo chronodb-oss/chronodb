@@ -21,11 +21,108 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-// Time conventions for every message in this file:
-//   - valid_from / valid_to / valid_at are Unix seconds (valid time).
-//   - commit_t is Unix nanoseconds (transaction time).
-//   - Validity is the half-open interval [valid_from, valid_to); valid_to = 0 on ingest means
-//     "current" (open-ended).
+type Direction int32
+
+const (
+	Direction_DIRECTION_OUT  Direction = 0 // from_node to to_node
+	Direction_DIRECTION_IN   Direction = 1 // to_node to from_node
+	Direction_DIRECTION_BOTH Direction = 2
+)
+
+// Enum value maps for Direction.
+var (
+	Direction_name = map[int32]string{
+		0: "DIRECTION_OUT",
+		1: "DIRECTION_IN",
+		2: "DIRECTION_BOTH",
+	}
+	Direction_value = map[string]int32{
+		"DIRECTION_OUT":  0,
+		"DIRECTION_IN":   1,
+		"DIRECTION_BOTH": 2,
+	}
+)
+
+func (x Direction) Enum() *Direction {
+	p := new(Direction)
+	*p = x
+	return p
+}
+
+func (x Direction) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Direction) Descriptor() protoreflect.EnumDescriptor {
+	return file_proto_chronodb_v1_chronodb_proto_enumTypes[0].Descriptor()
+}
+
+func (Direction) Type() protoreflect.EnumType {
+	return &file_proto_chronodb_v1_chronodb_proto_enumTypes[0]
+}
+
+func (x Direction) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Direction.Descriptor instead.
+func (Direction) EnumDescriptor() ([]byte, []int) {
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{0}
+}
+
+// Tag is an exact-match attribute. An edge may carry several values for one key.
+type Tag struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           string                 `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"` // Not empty, and without ':'
+	Value         string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Tag) Reset() {
+	*x = Tag{}
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Tag) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Tag) ProtoMessage() {}
+
+func (x *Tag) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Tag.ProtoReflect.Descriptor instead.
+func (*Tag) Descriptor() ([]byte, []int) {
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *Tag) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *Tag) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
 type Edge struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Id        uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -34,17 +131,24 @@ type Edge struct {
 	ValidTo   int64                  `protobuf:"varint,4,opt,name=valid_to,json=validTo,proto3" json:"valid_to,omitempty"`       // Unix seconds, exclusive
 	Payload   []byte                 `protobuf:"bytes,5,opt,name=payload,proto3" json:"payload,omitempty"`
 	// UI/Graph Metadata
-	Relation      string `protobuf:"bytes,6,opt,name=relation,proto3" json:"relation,omitempty"`                  // Type of link (e.g., "DeviceID", "UserAction")
-	FromNode      uint64 `protobuf:"varint,7,opt,name=from_node,json=fromNode,proto3" json:"from_node,omitempty"` // Source for graph visualization (optional)
-	ToNode        uint64 `protobuf:"varint,8,opt,name=to_node,json=toNode,proto3" json:"to_node,omitempty"`       // Target for graph visualization (optional)
-	CommitT       int64  `protobuf:"varint,9,opt,name=commit_t,json=commitT,proto3" json:"commit_t,omitempty"`    // Transaction time, Unix nanoseconds
+	// Type of link (e.g., "works_at"); empty means none. A database holds up to 65,535 distinct
+	// names. Edges written before names were recorded return a number until their name is written
+	// again.
+	Relation string `protobuf:"bytes,6,opt,name=relation,proto3" json:"relation,omitempty"`
+	FromNode uint64 `protobuf:"varint,7,opt,name=from_node,json=fromNode,proto3" json:"from_node,omitempty"` // Graph source; the edge's own id when unset
+	ToNode   uint64 `protobuf:"varint,8,opt,name=to_node,json=toNode,proto3" json:"to_node,omitempty"`       // Graph target; the edge's own id when unset
+	CommitT  int64  `protobuf:"varint,9,opt,name=commit_t,json=commitT,proto3" json:"commit_t,omitempty"`    // Transaction time, Unix nanoseconds; assigned by the server
+	// Transaction time at which this version was replaced or retracted; 0 while it is the latest.
+	// Only set by GetHistory.
+	SupersededT   int64  `protobuf:"varint,10,opt,name=superseded_t,json=supersededT,proto3" json:"superseded_t,omitempty"`
+	Tags          []*Tag `protobuf:"bytes,11,rep,name=tags,proto3" json:"tags,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Edge) Reset() {
 	*x = Edge{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[0]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -56,7 +160,7 @@ func (x *Edge) String() string {
 func (*Edge) ProtoMessage() {}
 
 func (x *Edge) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[0]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -69,7 +173,7 @@ func (x *Edge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Edge.ProtoReflect.Descriptor instead.
 func (*Edge) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{0}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *Edge) GetId() uint64 {
@@ -135,6 +239,20 @@ func (x *Edge) GetCommitT() int64 {
 	return 0
 }
 
+func (x *Edge) GetSupersededT() int64 {
+	if x != nil {
+		return x.SupersededT
+	}
+	return 0
+}
+
+func (x *Edge) GetTags() []*Tag {
+	if x != nil {
+		return x.Tags
+	}
+	return nil
+}
+
 type IngestRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Edges         []*Edge                `protobuf:"bytes,1,rep,name=edges,proto3" json:"edges,omitempty"`
@@ -144,7 +262,7 @@ type IngestRequest struct {
 
 func (x *IngestRequest) Reset() {
 	*x = IngestRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[1]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -156,7 +274,7 @@ func (x *IngestRequest) String() string {
 func (*IngestRequest) ProtoMessage() {}
 
 func (x *IngestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[1]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -169,7 +287,7 @@ func (x *IngestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IngestRequest.ProtoReflect.Descriptor instead.
 func (*IngestRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{1}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *IngestRequest) GetEdges() []*Edge {
@@ -188,7 +306,7 @@ type IngestResponse struct {
 
 func (x *IngestResponse) Reset() {
 	*x = IngestResponse{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[2]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -200,7 +318,7 @@ func (x *IngestResponse) String() string {
 func (*IngestResponse) ProtoMessage() {}
 
 func (x *IngestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[2]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -213,7 +331,7 @@ func (x *IngestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IngestResponse.ProtoReflect.Descriptor instead.
 func (*IngestResponse) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{2}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *IngestResponse) GetIds() []uint64 {
@@ -224,17 +342,22 @@ func (x *IngestResponse) GetIds() []uint64 {
 }
 
 type SearchRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	QueryVector   []float32              `protobuf:"fixed32,1,rep,packed,name=query_vector,json=queryVector,proto3" json:"query_vector,omitempty"`
-	K             int32                  `protobuf:"varint,2,opt,name=k,proto3" json:"k,omitempty"`
-	ValidAt       int64                  `protobuf:"varint,3,opt,name=valid_at,json=validAt,proto3" json:"valid_at,omitempty"` // Unix seconds; 0 means now
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	QueryVector []float32              `protobuf:"fixed32,1,rep,packed,name=query_vector,json=queryVector,proto3" json:"query_vector,omitempty"`
+	K           int32                  `protobuf:"varint,2,opt,name=k,proto3" json:"k,omitempty"`
+	ValidAt     int64                  `protobuf:"varint,3,opt,name=valid_at,json=validAt,proto3" json:"valid_at,omitempty"` // Unix seconds; 0 means now
+	AsOf        int64                  `protobuf:"varint,4,opt,name=as_of,json=asOf,proto3" json:"as_of,omitempty"`          // Unix nanoseconds; 0 means the latest state
+	Tags        []*Tag                 `protobuf:"bytes,5,rep,name=tags,proto3" json:"tags,omitempty"`                       // Only return edges that carry all of these
+	// Also walk the graph this many hops out from both ends of every result, up to 3, at the same
+	// valid_at and as_of. The tags do not restrict the walk.
+	ExpandDepth   uint32 `protobuf:"varint,6,opt,name=expand_depth,json=expandDepth,proto3" json:"expand_depth,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SearchRequest) Reset() {
 	*x = SearchRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[3]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -246,7 +369,7 @@ func (x *SearchRequest) String() string {
 func (*SearchRequest) ProtoMessage() {}
 
 func (x *SearchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[3]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -259,7 +382,7 @@ func (x *SearchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchRequest.ProtoReflect.Descriptor instead.
 func (*SearchRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{3}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *SearchRequest) GetQueryVector() []float32 {
@@ -283,6 +406,27 @@ func (x *SearchRequest) GetValidAt() int64 {
 	return 0
 }
 
+func (x *SearchRequest) GetAsOf() int64 {
+	if x != nil {
+		return x.AsOf
+	}
+	return 0
+}
+
+func (x *SearchRequest) GetTags() []*Tag {
+	if x != nil {
+		return x.Tags
+	}
+	return nil
+}
+
+func (x *SearchRequest) GetExpandDepth() uint32 {
+	if x != nil {
+		return x.ExpandDepth
+	}
+	return 0
+}
+
 type SearchResult struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -291,13 +435,17 @@ type SearchResult struct {
 	ValidFrom     int64                  `protobuf:"varint,4,opt,name=valid_from,json=validFrom,proto3" json:"valid_from,omitempty"`
 	ValidTo       int64                  `protobuf:"varint,5,opt,name=valid_to,json=validTo,proto3" json:"valid_to,omitempty"`
 	CommitT       int64                  `protobuf:"varint,6,opt,name=commit_t,json=commitT,proto3" json:"commit_t,omitempty"`
+	Relation      string                 `protobuf:"bytes,7,opt,name=relation,proto3" json:"relation,omitempty"`
+	FromNode      uint64                 `protobuf:"varint,8,opt,name=from_node,json=fromNode,proto3" json:"from_node,omitempty"`
+	ToNode        uint64                 `protobuf:"varint,9,opt,name=to_node,json=toNode,proto3" json:"to_node,omitempty"`
+	Tags          []*Tag                 `protobuf:"bytes,10,rep,name=tags,proto3" json:"tags,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SearchResult) Reset() {
 	*x = SearchResult{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[4]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -309,7 +457,7 @@ func (x *SearchResult) String() string {
 func (*SearchResult) ProtoMessage() {}
 
 func (x *SearchResult) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[4]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -322,7 +470,7 @@ func (x *SearchResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchResult.ProtoReflect.Descriptor instead.
 func (*SearchResult) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{4}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *SearchResult) GetId() uint64 {
@@ -367,16 +515,48 @@ func (x *SearchResult) GetCommitT() int64 {
 	return 0
 }
 
+func (x *SearchResult) GetRelation() string {
+	if x != nil {
+		return x.Relation
+	}
+	return ""
+}
+
+func (x *SearchResult) GetFromNode() uint64 {
+	if x != nil {
+		return x.FromNode
+	}
+	return 0
+}
+
+func (x *SearchResult) GetToNode() uint64 {
+	if x != nil {
+		return x.ToNode
+	}
+	return 0
+}
+
+func (x *SearchResult) GetTags() []*Tag {
+	if x != nil {
+		return x.Tags
+	}
+	return nil
+}
+
 type SearchResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Results       []*SearchResult        `protobuf:"bytes,1,rep,name=results,proto3" json:"results,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Results []*SearchResult        `protobuf:"bytes,1,rep,name=results,proto3" json:"results,omitempty"`
+	// Edges reached by expand_depth, nearest first, without their vectors. Results whose edges lie
+	// on the walk appear here too.
+	Expanded          []*TraversedEdge `protobuf:"bytes,2,rep,name=expanded,proto3" json:"expanded,omitempty"`
+	ExpandedTruncated bool             `protobuf:"varint,3,opt,name=expanded_truncated,json=expandedTruncated,proto3" json:"expanded_truncated,omitempty"` // The walk found more than fits in a response
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *SearchResponse) Reset() {
 	*x = SearchResponse{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[5]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -388,7 +568,7 @@ func (x *SearchResponse) String() string {
 func (*SearchResponse) ProtoMessage() {}
 
 func (x *SearchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[5]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -401,7 +581,7 @@ func (x *SearchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchResponse.ProtoReflect.Descriptor instead.
 func (*SearchResponse) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{5}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *SearchResponse) GetResults() []*SearchResult {
@@ -411,16 +591,239 @@ func (x *SearchResponse) GetResults() []*SearchResult {
 	return nil
 }
 
-type DeleteRequest struct {
+func (x *SearchResponse) GetExpanded() []*TraversedEdge {
+	if x != nil {
+		return x.Expanded
+	}
+	return nil
+}
+
+func (x *SearchResponse) GetExpandedTruncated() bool {
+	if x != nil {
+		return x.ExpandedTruncated
+	}
+	return false
+}
+
+type TraverseRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	StartNodes     []uint64               `protobuf:"varint,1,rep,packed,name=start_nodes,json=startNodes,proto3" json:"start_nodes,omitempty"` // Node ids, as in from_node and to_node
+	Depth          uint32                 `protobuf:"varint,2,opt,name=depth,proto3" json:"depth,omitempty"`                                    // Hops to follow, up to 10; 0 means 1
+	ValidAt        int64                  `protobuf:"varint,3,opt,name=valid_at,json=validAt,proto3" json:"valid_at,omitempty"`                 // Unix seconds; 0 means now
+	AsOf           int64                  `protobuf:"varint,4,opt,name=as_of,json=asOf,proto3" json:"as_of,omitempty"`                          // Unix nanoseconds; 0 means the latest state
+	Relations      []string               `protobuf:"bytes,5,rep,name=relations,proto3" json:"relations,omitempty"`                             // Follow only these; empty means all
+	Direction      Direction              `protobuf:"varint,6,opt,name=direction,proto3,enum=chronodb.v1.Direction" json:"direction,omitempty"`
+	Limit          uint32                 `protobuf:"varint,7,opt,name=limit,proto3" json:"limit,omitempty"`                                         // Most edges to return; 0 means 1,000, the maximum is 10,000
+	IncludeVectors bool                   `protobuf:"varint,8,opt,name=include_vectors,json=includeVectors,proto3" json:"include_vectors,omitempty"` // Vectors are left out unless set
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *TraverseRequest) Reset() {
+	*x = TraverseRequest{}
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TraverseRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TraverseRequest) ProtoMessage() {}
+
+func (x *TraverseRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TraverseRequest.ProtoReflect.Descriptor instead.
+func (*TraverseRequest) Descriptor() ([]byte, []int) {
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *TraverseRequest) GetStartNodes() []uint64 {
+	if x != nil {
+		return x.StartNodes
+	}
+	return nil
+}
+
+func (x *TraverseRequest) GetDepth() uint32 {
+	if x != nil {
+		return x.Depth
+	}
+	return 0
+}
+
+func (x *TraverseRequest) GetValidAt() int64 {
+	if x != nil {
+		return x.ValidAt
+	}
+	return 0
+}
+
+func (x *TraverseRequest) GetAsOf() int64 {
+	if x != nil {
+		return x.AsOf
+	}
+	return 0
+}
+
+func (x *TraverseRequest) GetRelations() []string {
+	if x != nil {
+		return x.Relations
+	}
+	return nil
+}
+
+func (x *TraverseRequest) GetDirection() Direction {
+	if x != nil {
+		return x.Direction
+	}
+	return Direction_DIRECTION_OUT
+}
+
+func (x *TraverseRequest) GetLimit() uint32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *TraverseRequest) GetIncludeVectors() bool {
+	if x != nil {
+		return x.IncludeVectors
+	}
+	return false
+}
+
+type TraverseResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Each edge once, nearest first. Edges stored without from_node and to_node are skipped.
+	Edges []*TraversedEdge `protobuf:"bytes,1,rep,name=edges,proto3" json:"edges,omitempty"`
+	// The limit, or the response size limit of about 3 MiB, cut the walk short.
+	Truncated     bool `protobuf:"varint,2,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TraverseResponse) Reset() {
+	*x = TraverseResponse{}
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TraverseResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TraverseResponse) ProtoMessage() {}
+
+func (x *TraverseResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TraverseResponse.ProtoReflect.Descriptor instead.
+func (*TraverseResponse) Descriptor() ([]byte, []int) {
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *TraverseResponse) GetEdges() []*TraversedEdge {
+	if x != nil {
+		return x.Edges
+	}
+	return nil
+}
+
+func (x *TraverseResponse) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+type TraversedEdge struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Ids           []uint64               `protobuf:"varint,1,rep,packed,name=ids,proto3" json:"ids,omitempty"`
+	Edge          *Edge                  `protobuf:"bytes,1,opt,name=edge,proto3" json:"edge,omitempty"`
+	Hop           uint32                 `protobuf:"varint,2,opt,name=hop,proto3" json:"hop,omitempty"` // 1 for edges at a start node
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *TraversedEdge) Reset() {
+	*x = TraversedEdge{}
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *TraversedEdge) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*TraversedEdge) ProtoMessage() {}
+
+func (x *TraversedEdge) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use TraversedEdge.ProtoReflect.Descriptor instead.
+func (*TraversedEdge) Descriptor() ([]byte, []int) {
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *TraversedEdge) GetEdge() *Edge {
+	if x != nil {
+		return x.Edge
+	}
+	return nil
+}
+
+func (x *TraversedEdge) GetHop() uint32 {
+	if x != nil {
+		return x.Hop
+	}
+	return 0
+}
+
+type DeleteRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Ids   []uint64               `protobuf:"varint,1,rep,packed,name=ids,proto3" json:"ids,omitempty"`
+	// false erases the edges and their whole history, and their ids may be reused.
+	// true withdraws them from current results but keeps them readable with as_of.
+	KeepHistory   bool `protobuf:"varint,2,opt,name=keep_history,json=keepHistory,proto3" json:"keep_history,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DeleteRequest) Reset() {
 	*x = DeleteRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[6]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -432,7 +835,7 @@ func (x *DeleteRequest) String() string {
 func (*DeleteRequest) ProtoMessage() {}
 
 func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[6]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -445,7 +848,7 @@ func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{6}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *DeleteRequest) GetIds() []uint64 {
@@ -453,6 +856,13 @@ func (x *DeleteRequest) GetIds() []uint64 {
 		return x.Ids
 	}
 	return nil
+}
+
+func (x *DeleteRequest) GetKeepHistory() bool {
+	if x != nil {
+		return x.KeepHistory
+	}
+	return false
 }
 
 type DeleteResponse struct {
@@ -464,7 +874,7 @@ type DeleteResponse struct {
 
 func (x *DeleteResponse) Reset() {
 	*x = DeleteResponse{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[7]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -476,7 +886,7 @@ func (x *DeleteResponse) String() string {
 func (*DeleteResponse) ProtoMessage() {}
 
 func (x *DeleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[7]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -489,7 +899,7 @@ func (x *DeleteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteResponse.ProtoReflect.Descriptor instead.
 func (*DeleteResponse) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{7}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *DeleteResponse) GetDeleted() uint32 {
@@ -503,13 +913,14 @@ type GetEdgeRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	ValidAt       int64                  `protobuf:"varint,2,opt,name=valid_at,json=validAt,proto3" json:"valid_at,omitempty"`
+	AsOf          int64                  `protobuf:"varint,3,opt,name=as_of,json=asOf,proto3" json:"as_of,omitempty"` // Unix nanoseconds; 0 means the latest state
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetEdgeRequest) Reset() {
 	*x = GetEdgeRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[8]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -521,7 +932,7 @@ func (x *GetEdgeRequest) String() string {
 func (*GetEdgeRequest) ProtoMessage() {}
 
 func (x *GetEdgeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[8]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -534,7 +945,7 @@ func (x *GetEdgeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEdgeRequest.ProtoReflect.Descriptor instead.
 func (*GetEdgeRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{8}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *GetEdgeRequest) GetId() uint64 {
@@ -551,6 +962,13 @@ func (x *GetEdgeRequest) GetValidAt() int64 {
 	return 0
 }
 
+func (x *GetEdgeRequest) GetAsOf() int64 {
+	if x != nil {
+		return x.AsOf
+	}
+	return 0
+}
+
 type GetEdgeResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Edge          *Edge                  `protobuf:"bytes,1,opt,name=edge,proto3" json:"edge,omitempty"`
@@ -560,7 +978,7 @@ type GetEdgeResponse struct {
 
 func (x *GetEdgeResponse) Reset() {
 	*x = GetEdgeResponse{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[9]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -572,7 +990,7 @@ func (x *GetEdgeResponse) String() string {
 func (*GetEdgeResponse) ProtoMessage() {}
 
 func (x *GetEdgeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[9]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -585,7 +1003,7 @@ func (x *GetEdgeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetEdgeResponse.ProtoReflect.Descriptor instead.
 func (*GetEdgeResponse) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{9}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *GetEdgeResponse) GetEdge() *Edge {
@@ -596,17 +1014,20 @@ func (x *GetEdgeResponse) GetEdge() *Edge {
 }
 
 type ListEdgesRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Limit         uint32                 `protobuf:"varint,1,opt,name=limit,proto3" json:"limit,omitempty"`
-	Offset        uint64                 `protobuf:"varint,2,opt,name=offset,proto3" json:"offset,omitempty"`
-	ValidAt       int64                  `protobuf:"varint,3,opt,name=valid_at,json=validAt,proto3" json:"valid_at,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Limit   uint32                 `protobuf:"varint,1,opt,name=limit,proto3" json:"limit,omitempty"`
+	Offset  uint64                 `protobuf:"varint,2,opt,name=offset,proto3" json:"offset,omitempty"`
+	ValidAt int64                  `protobuf:"varint,3,opt,name=valid_at,json=validAt,proto3" json:"valid_at,omitempty"`
+	// Unix nanoseconds; 0 means the latest state. Pass the same as_of for every page to keep
+	// concurrent writes from shifting the offsets.
+	AsOf          int64 `protobuf:"varint,4,opt,name=as_of,json=asOf,proto3" json:"as_of,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListEdgesRequest) Reset() {
 	*x = ListEdgesRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[10]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -618,7 +1039,7 @@ func (x *ListEdgesRequest) String() string {
 func (*ListEdgesRequest) ProtoMessage() {}
 
 func (x *ListEdgesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[10]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -631,7 +1052,7 @@ func (x *ListEdgesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEdgesRequest.ProtoReflect.Descriptor instead.
 func (*ListEdgesRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{10}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListEdgesRequest) GetLimit() uint32 {
@@ -655,6 +1076,13 @@ func (x *ListEdgesRequest) GetValidAt() int64 {
 	return 0
 }
 
+func (x *ListEdgesRequest) GetAsOf() int64 {
+	if x != nil {
+		return x.AsOf
+	}
+	return 0
+}
+
 type ListEdgesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Edges         []*Edge                `protobuf:"bytes,1,rep,name=edges,proto3" json:"edges,omitempty"`
@@ -665,7 +1093,7 @@ type ListEdgesResponse struct {
 
 func (x *ListEdgesResponse) Reset() {
 	*x = ListEdgesResponse{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[11]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -677,7 +1105,7 @@ func (x *ListEdgesResponse) String() string {
 func (*ListEdgesResponse) ProtoMessage() {}
 
 func (x *ListEdgesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[11]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -690,7 +1118,7 @@ func (x *ListEdgesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEdgesResponse.ProtoReflect.Descriptor instead.
 func (*ListEdgesResponse) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{11}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ListEdgesResponse) GetEdges() []*Edge {
@@ -711,14 +1139,14 @@ type CloseEdgeRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
 	ValidTo       int64                  `protobuf:"varint,2,opt,name=valid_to,json=validTo,proto3" json:"valid_to,omitempty"`
-	CommitT       int64                  `protobuf:"varint,3,opt,name=commit_t,json=commitT,proto3" json:"commit_t,omitempty"`
+	CommitT       int64                  `protobuf:"varint,3,opt,name=commit_t,json=commitT,proto3" json:"commit_t,omitempty"` // Ignored; the server assigns commit times
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CloseEdgeRequest) Reset() {
 	*x = CloseEdgeRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[12]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -730,7 +1158,7 @@ func (x *CloseEdgeRequest) String() string {
 func (*CloseEdgeRequest) ProtoMessage() {}
 
 func (x *CloseEdgeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[12]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -743,7 +1171,7 @@ func (x *CloseEdgeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloseEdgeRequest.ProtoReflect.Descriptor instead.
 func (*CloseEdgeRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{12}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CloseEdgeRequest) GetId() uint64 {
@@ -776,7 +1204,7 @@ type CloseEdgeResponse struct {
 
 func (x *CloseEdgeResponse) Reset() {
 	*x = CloseEdgeResponse{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[13]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -788,7 +1216,7 @@ func (x *CloseEdgeResponse) String() string {
 func (*CloseEdgeResponse) ProtoMessage() {}
 
 func (x *CloseEdgeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[13]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -801,7 +1229,7 @@ func (x *CloseEdgeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloseEdgeResponse.ProtoReflect.Descriptor instead.
 func (*CloseEdgeResponse) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{13}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *CloseEdgeResponse) GetClosed() bool {
@@ -809,6 +1237,120 @@ func (x *CloseEdgeResponse) GetClosed() bool {
 		return x.Closed
 	}
 	return false
+}
+
+type SupersedeEdgeRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"` // Edge to close
+	At    int64                  `protobuf:"varint,2,opt,name=at,proto3" json:"at,omitempty"` // Unix seconds at which the successor takes over; 0 means now
+	// The replacement. Its vector is required. relation, from_node, to_node, valid_to and tags are
+	// inherited from the closed edge when unset. id and valid_from must be unset.
+	Successor     *Edge `protobuf:"bytes,3,opt,name=successor,proto3" json:"successor,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SupersedeEdgeRequest) Reset() {
+	*x = SupersedeEdgeRequest{}
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SupersedeEdgeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SupersedeEdgeRequest) ProtoMessage() {}
+
+func (x *SupersedeEdgeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SupersedeEdgeRequest.ProtoReflect.Descriptor instead.
+func (*SupersedeEdgeRequest) Descriptor() ([]byte, []int) {
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *SupersedeEdgeRequest) GetId() uint64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *SupersedeEdgeRequest) GetAt() int64 {
+	if x != nil {
+		return x.At
+	}
+	return 0
+}
+
+func (x *SupersedeEdgeRequest) GetSuccessor() *Edge {
+	if x != nil {
+		return x.Successor
+	}
+	return nil
+}
+
+type SupersedeEdgeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            uint64                 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`                          // ID of the successor
+	CommitT       int64                  `protobuf:"varint,2,opt,name=commit_t,json=commitT,proto3" json:"commit_t,omitempty"` // Transaction time of the close and the new edge
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SupersedeEdgeResponse) Reset() {
+	*x = SupersedeEdgeResponse{}
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SupersedeEdgeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SupersedeEdgeResponse) ProtoMessage() {}
+
+func (x *SupersedeEdgeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SupersedeEdgeResponse.ProtoReflect.Descriptor instead.
+func (*SupersedeEdgeResponse) Descriptor() ([]byte, []int) {
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *SupersedeEdgeResponse) GetId() uint64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *SupersedeEdgeResponse) GetCommitT() int64 {
+	if x != nil {
+		return x.CommitT
+	}
+	return 0
 }
 
 type GetHistoryRequest struct {
@@ -820,7 +1362,7 @@ type GetHistoryRequest struct {
 
 func (x *GetHistoryRequest) Reset() {
 	*x = GetHistoryRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[14]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -832,7 +1374,7 @@ func (x *GetHistoryRequest) String() string {
 func (*GetHistoryRequest) ProtoMessage() {}
 
 func (x *GetHistoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[14]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -845,7 +1387,7 @@ func (x *GetHistoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHistoryRequest.ProtoReflect.Descriptor instead.
 func (*GetHistoryRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{14}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetHistoryRequest) GetId() uint64 {
@@ -857,14 +1399,14 @@ func (x *GetHistoryRequest) GetId() uint64 {
 
 type GetHistoryResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Versions      []*Edge                `protobuf:"bytes,1,rep,name=versions,proto3" json:"versions,omitempty"` // Ordered by commit_t
+	Versions      []*Edge                `protobuf:"bytes,1,rep,name=versions,proto3" json:"versions,omitempty"` // Every version the database has held, oldest commit_t first
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetHistoryResponse) Reset() {
 	*x = GetHistoryResponse{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[15]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -876,7 +1418,7 @@ func (x *GetHistoryResponse) String() string {
 func (*GetHistoryResponse) ProtoMessage() {}
 
 func (x *GetHistoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[15]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -889,7 +1431,7 @@ func (x *GetHistoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHistoryResponse.ProtoReflect.Descriptor instead.
 func (*GetHistoryResponse) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{15}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *GetHistoryResponse) GetVersions() []*Edge {
@@ -909,7 +1451,7 @@ type GetNeighborsRequest struct {
 
 func (x *GetNeighborsRequest) Reset() {
 	*x = GetNeighborsRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[16]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -921,7 +1463,7 @@ func (x *GetNeighborsRequest) String() string {
 func (*GetNeighborsRequest) ProtoMessage() {}
 
 func (x *GetNeighborsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[16]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -934,7 +1476,7 @@ func (x *GetNeighborsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNeighborsRequest.ProtoReflect.Descriptor instead.
 func (*GetNeighborsRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{16}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *GetNeighborsRequest) GetId() uint64 {
@@ -961,7 +1503,7 @@ type GetNeighborsResponse struct {
 
 func (x *GetNeighborsResponse) Reset() {
 	*x = GetNeighborsResponse{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[17]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -973,7 +1515,7 @@ func (x *GetNeighborsResponse) String() string {
 func (*GetNeighborsResponse) ProtoMessage() {}
 
 func (x *GetNeighborsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[17]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -986,7 +1528,7 @@ func (x *GetNeighborsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetNeighborsResponse.ProtoReflect.Descriptor instead.
 func (*GetNeighborsResponse) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{17}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *GetNeighborsResponse) GetNodes() []*Edge {
@@ -1014,7 +1556,7 @@ type GraphEdge struct {
 
 func (x *GraphEdge) Reset() {
 	*x = GraphEdge{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[18]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1026,7 +1568,7 @@ func (x *GraphEdge) String() string {
 func (*GraphEdge) ProtoMessage() {}
 
 func (x *GraphEdge) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[18]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1039,7 +1581,7 @@ func (x *GraphEdge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GraphEdge.ProtoReflect.Descriptor instead.
 func (*GraphEdge) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{18}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *GraphEdge) GetSource() uint64 {
@@ -1073,7 +1615,7 @@ type CompareSnapshotsRequest struct {
 
 func (x *CompareSnapshotsRequest) Reset() {
 	*x = CompareSnapshotsRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[19]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1085,7 +1627,7 @@ func (x *CompareSnapshotsRequest) String() string {
 func (*CompareSnapshotsRequest) ProtoMessage() {}
 
 func (x *CompareSnapshotsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[19]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1098,7 +1640,7 @@ func (x *CompareSnapshotsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompareSnapshotsRequest.ProtoReflect.Descriptor instead.
 func (*CompareSnapshotsRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{19}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *CompareSnapshotsRequest) GetLeftPath() string {
@@ -1127,7 +1669,7 @@ type CompareSnapshotsResponse struct {
 
 func (x *CompareSnapshotsResponse) Reset() {
 	*x = CompareSnapshotsResponse{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[20]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1139,7 +1681,7 @@ func (x *CompareSnapshotsResponse) String() string {
 func (*CompareSnapshotsResponse) ProtoMessage() {}
 
 func (x *CompareSnapshotsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[20]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1152,7 +1694,7 @@ func (x *CompareSnapshotsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompareSnapshotsResponse.ProtoReflect.Descriptor instead.
 func (*CompareSnapshotsResponse) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{20}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *CompareSnapshotsResponse) GetLeftSizeBytes() uint64 {
@@ -1194,7 +1736,7 @@ type StreamProjectionRequest struct {
 
 func (x *StreamProjectionRequest) Reset() {
 	*x = StreamProjectionRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[21]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1206,7 +1748,7 @@ func (x *StreamProjectionRequest) String() string {
 func (*StreamProjectionRequest) ProtoMessage() {}
 
 func (x *StreamProjectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[21]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1219,7 +1761,7 @@ func (x *StreamProjectionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamProjectionRequest.ProtoReflect.Descriptor instead.
 func (*StreamProjectionRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{21}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *StreamProjectionRequest) GetValidAt() int64 {
@@ -1255,7 +1797,7 @@ type ProjectionPoint struct {
 
 func (x *ProjectionPoint) Reset() {
 	*x = ProjectionPoint{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[22]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1267,7 +1809,7 @@ func (x *ProjectionPoint) String() string {
 func (*ProjectionPoint) ProtoMessage() {}
 
 func (x *ProjectionPoint) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[22]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1280,7 +1822,7 @@ func (x *ProjectionPoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectionPoint.ProtoReflect.Descriptor instead.
 func (*ProjectionPoint) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{22}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *ProjectionPoint) GetId() uint64 {
@@ -1321,7 +1863,7 @@ type ProjectionBatch struct {
 
 func (x *ProjectionBatch) Reset() {
 	*x = ProjectionBatch{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[23]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1333,7 +1875,7 @@ func (x *ProjectionBatch) String() string {
 func (*ProjectionBatch) ProtoMessage() {}
 
 func (x *ProjectionBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[23]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1346,7 +1888,7 @@ func (x *ProjectionBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectionBatch.ProtoReflect.Descriptor instead.
 func (*ProjectionBatch) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{23}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ProjectionBatch) GetPoints() []*ProjectionPoint {
@@ -1371,7 +1913,7 @@ type GetStatsRequest struct {
 
 func (x *GetStatsRequest) Reset() {
 	*x = GetStatsRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[24]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1383,7 +1925,7 @@ func (x *GetStatsRequest) String() string {
 func (*GetStatsRequest) ProtoMessage() {}
 
 func (x *GetStatsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[24]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1396,7 +1938,7 @@ func (x *GetStatsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStatsRequest.ProtoReflect.Descriptor instead.
 func (*GetStatsRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{24}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{30}
 }
 
 type GetStatsResponse struct {
@@ -1405,14 +1947,14 @@ type GetStatsResponse struct {
 	HnswLayers           uint32                 `protobuf:"varint,2,opt,name=hnsw_layers,json=hnswLayers,proto3" json:"hnsw_layers,omitempty"`
 	DiskUsageBytes       uint64                 `protobuf:"varint,3,opt,name=disk_usage_bytes,json=diskUsageBytes,proto3" json:"disk_usage_bytes,omitempty"`
 	UptimeSeconds        float32                `protobuf:"fixed32,4,opt,name=uptime_seconds,json=uptimeSeconds,proto3" json:"uptime_seconds,omitempty"`
-	RelationDistribution map[string]uint64      `protobuf:"bytes,5,rep,name=relation_distribution,json=relationDistribution,proto3" json:"relation_distribution,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"` // e.g., "device_id": 10000
+	RelationDistribution map[string]uint64      `protobuf:"bytes,5,rep,name=relation_distribution,json=relationDistribution,proto3" json:"relation_distribution,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"` // e.g., "works_at": 10000; "" counts edges without one
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
 
 func (x *GetStatsResponse) Reset() {
 	*x = GetStatsResponse{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[25]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1424,7 +1966,7 @@ func (x *GetStatsResponse) String() string {
 func (*GetStatsResponse) ProtoMessage() {}
 
 func (x *GetStatsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[25]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1437,7 +1979,7 @@ func (x *GetStatsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStatsResponse.ProtoReflect.Descriptor instead.
 func (*GetStatsResponse) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{25}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *GetStatsResponse) GetTotalVectors() uint64 {
@@ -1483,7 +2025,7 @@ type HealthRequest struct {
 
 func (x *HealthRequest) Reset() {
 	*x = HealthRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[26]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1495,7 +2037,7 @@ func (x *HealthRequest) String() string {
 func (*HealthRequest) ProtoMessage() {}
 
 func (x *HealthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[26]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1508,7 +2050,7 @@ func (x *HealthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthRequest.ProtoReflect.Descriptor instead.
 func (*HealthRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{26}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{32}
 }
 
 type HealthResponse struct {
@@ -1522,7 +2064,7 @@ type HealthResponse struct {
 
 func (x *HealthResponse) Reset() {
 	*x = HealthResponse{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[27]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1534,7 +2076,7 @@ func (x *HealthResponse) String() string {
 func (*HealthResponse) ProtoMessage() {}
 
 func (x *HealthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[27]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1547,7 +2089,7 @@ func (x *HealthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthResponse.ProtoReflect.Descriptor instead.
 func (*HealthResponse) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{27}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *HealthResponse) GetStatus() string {
@@ -1581,7 +2123,7 @@ type LoginRequest struct {
 
 func (x *LoginRequest) Reset() {
 	*x = LoginRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[28]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1593,7 +2135,7 @@ func (x *LoginRequest) String() string {
 func (*LoginRequest) ProtoMessage() {}
 
 func (x *LoginRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[28]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1606,7 +2148,7 @@ func (x *LoginRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoginRequest.ProtoReflect.Descriptor instead.
 func (*LoginRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{28}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *LoginRequest) GetUsername() string {
@@ -1634,7 +2176,7 @@ type LoginResponse struct {
 
 func (x *LoginResponse) Reset() {
 	*x = LoginResponse{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[29]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1646,7 +2188,7 @@ func (x *LoginResponse) String() string {
 func (*LoginResponse) ProtoMessage() {}
 
 func (x *LoginResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[29]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1659,7 +2201,7 @@ func (x *LoginResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LoginResponse.ProtoReflect.Descriptor instead.
 func (*LoginResponse) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{29}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *LoginResponse) GetSessionToken() string {
@@ -1692,7 +2234,7 @@ type WhoAmIRequest struct {
 
 func (x *WhoAmIRequest) Reset() {
 	*x = WhoAmIRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[30]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1704,7 +2246,7 @@ func (x *WhoAmIRequest) String() string {
 func (*WhoAmIRequest) ProtoMessage() {}
 
 func (x *WhoAmIRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[30]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1717,7 +2259,7 @@ func (x *WhoAmIRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WhoAmIRequest.ProtoReflect.Descriptor instead.
 func (*WhoAmIRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{30}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *WhoAmIRequest) GetSessionToken() string {
@@ -1738,7 +2280,7 @@ type WhoAmIResponse struct {
 
 func (x *WhoAmIResponse) Reset() {
 	*x = WhoAmIResponse{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[31]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1750,7 +2292,7 @@ func (x *WhoAmIResponse) String() string {
 func (*WhoAmIResponse) ProtoMessage() {}
 
 func (x *WhoAmIResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[31]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1763,7 +2305,7 @@ func (x *WhoAmIResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WhoAmIResponse.ProtoReflect.Descriptor instead.
 func (*WhoAmIResponse) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{31}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *WhoAmIResponse) GetAuthenticated() bool {
@@ -1796,7 +2338,7 @@ type LogoutRequest struct {
 
 func (x *LogoutRequest) Reset() {
 	*x = LogoutRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[32]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1808,7 +2350,7 @@ func (x *LogoutRequest) String() string {
 func (*LogoutRequest) ProtoMessage() {}
 
 func (x *LogoutRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[32]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1821,7 +2363,7 @@ func (x *LogoutRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogoutRequest.ProtoReflect.Descriptor instead.
 func (*LogoutRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{32}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *LogoutRequest) GetSessionToken() string {
@@ -1840,7 +2382,7 @@ type LogoutResponse struct {
 
 func (x *LogoutResponse) Reset() {
 	*x = LogoutResponse{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[33]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1852,7 +2394,7 @@ func (x *LogoutResponse) String() string {
 func (*LogoutResponse) ProtoMessage() {}
 
 func (x *LogoutResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[33]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1865,7 +2407,7 @@ func (x *LogoutResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogoutResponse.ProtoReflect.Descriptor instead.
 func (*LogoutResponse) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{33}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *LogoutResponse) GetOk() bool {
@@ -1886,7 +2428,7 @@ type ConnectionSettings struct {
 
 func (x *ConnectionSettings) Reset() {
 	*x = ConnectionSettings{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[34]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1898,7 +2440,7 @@ func (x *ConnectionSettings) String() string {
 func (*ConnectionSettings) ProtoMessage() {}
 
 func (x *ConnectionSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[34]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1911,7 +2453,7 @@ func (x *ConnectionSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectionSettings.ProtoReflect.Descriptor instead.
 func (*ConnectionSettings) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{34}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ConnectionSettings) GetGrpcEndpoint() string {
@@ -1945,7 +2487,7 @@ type SetConnectionSettingsRequest struct {
 
 func (x *SetConnectionSettingsRequest) Reset() {
 	*x = SetConnectionSettingsRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[35]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1957,7 +2499,7 @@ func (x *SetConnectionSettingsRequest) String() string {
 func (*SetConnectionSettingsRequest) ProtoMessage() {}
 
 func (x *SetConnectionSettingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[35]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1970,7 +2512,7 @@ func (x *SetConnectionSettingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetConnectionSettingsRequest.ProtoReflect.Descriptor instead.
 func (*SetConnectionSettingsRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{35}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *SetConnectionSettingsRequest) GetSessionToken() string {
@@ -1996,7 +2538,7 @@ type SetConnectionSettingsResponse struct {
 
 func (x *SetConnectionSettingsResponse) Reset() {
 	*x = SetConnectionSettingsResponse{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[36]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2008,7 +2550,7 @@ func (x *SetConnectionSettingsResponse) String() string {
 func (*SetConnectionSettingsResponse) ProtoMessage() {}
 
 func (x *SetConnectionSettingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[36]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2021,7 +2563,7 @@ func (x *SetConnectionSettingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetConnectionSettingsResponse.ProtoReflect.Descriptor instead.
 func (*SetConnectionSettingsResponse) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{36}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *SetConnectionSettingsResponse) GetSettings() *ConnectionSettings {
@@ -2040,7 +2582,7 @@ type GetConnectionSettingsRequest struct {
 
 func (x *GetConnectionSettingsRequest) Reset() {
 	*x = GetConnectionSettingsRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[37]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2052,7 +2594,7 @@ func (x *GetConnectionSettingsRequest) String() string {
 func (*GetConnectionSettingsRequest) ProtoMessage() {}
 
 func (x *GetConnectionSettingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[37]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2065,7 +2607,7 @@ func (x *GetConnectionSettingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetConnectionSettingsRequest.ProtoReflect.Descriptor instead.
 func (*GetConnectionSettingsRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{37}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *GetConnectionSettingsRequest) GetSessionToken() string {
@@ -2084,7 +2626,7 @@ type GetConnectionSettingsResponse struct {
 
 func (x *GetConnectionSettingsResponse) Reset() {
 	*x = GetConnectionSettingsResponse{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[38]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2096,7 +2638,7 @@ func (x *GetConnectionSettingsResponse) String() string {
 func (*GetConnectionSettingsResponse) ProtoMessage() {}
 
 func (x *GetConnectionSettingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[38]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2109,7 +2651,7 @@ func (x *GetConnectionSettingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetConnectionSettingsResponse.ProtoReflect.Descriptor instead.
 func (*GetConnectionSettingsResponse) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{38}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *GetConnectionSettingsResponse) GetSettings() *ConnectionSettings {
@@ -2128,7 +2670,7 @@ type ExportSnapshotRequest struct {
 
 func (x *ExportSnapshotRequest) Reset() {
 	*x = ExportSnapshotRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[39]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2140,7 +2682,7 @@ func (x *ExportSnapshotRequest) String() string {
 func (*ExportSnapshotRequest) ProtoMessage() {}
 
 func (x *ExportSnapshotRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[39]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2153,7 +2695,7 @@ func (x *ExportSnapshotRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportSnapshotRequest.ProtoReflect.Descriptor instead.
 func (*ExportSnapshotRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{39}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *ExportSnapshotRequest) GetDestinationPath() string {
@@ -2175,7 +2717,7 @@ type ExportProgress struct {
 
 func (x *ExportProgress) Reset() {
 	*x = ExportProgress{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[40]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2187,7 +2729,7 @@ func (x *ExportProgress) String() string {
 func (*ExportProgress) ProtoMessage() {}
 
 func (x *ExportProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[40]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2200,7 +2742,7 @@ func (x *ExportProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportProgress.ProtoReflect.Descriptor instead.
 func (*ExportProgress) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{40}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *ExportProgress) GetSnapshotId() string {
@@ -2240,7 +2782,7 @@ type RestoreSnapshotRequest struct {
 
 func (x *RestoreSnapshotRequest) Reset() {
 	*x = RestoreSnapshotRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[41]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2252,7 +2794,7 @@ func (x *RestoreSnapshotRequest) String() string {
 func (*RestoreSnapshotRequest) ProtoMessage() {}
 
 func (x *RestoreSnapshotRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[41]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2265,7 +2807,7 @@ func (x *RestoreSnapshotRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreSnapshotRequest.ProtoReflect.Descriptor instead.
 func (*RestoreSnapshotRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{41}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *RestoreSnapshotRequest) GetSourcePath() string {
@@ -2285,7 +2827,7 @@ type RestoreProgress struct {
 
 func (x *RestoreProgress) Reset() {
 	*x = RestoreProgress{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[42]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2297,7 +2839,7 @@ func (x *RestoreProgress) String() string {
 func (*RestoreProgress) ProtoMessage() {}
 
 func (x *RestoreProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[42]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2310,7 +2852,7 @@ func (x *RestoreProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreProgress.ProtoReflect.Descriptor instead.
 func (*RestoreProgress) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{42}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *RestoreProgress) GetStatus() string {
@@ -2338,7 +2880,7 @@ type RunBenchmarkRequest struct {
 
 func (x *RunBenchmarkRequest) Reset() {
 	*x = RunBenchmarkRequest{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[43]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2350,7 +2892,7 @@ func (x *RunBenchmarkRequest) String() string {
 func (*RunBenchmarkRequest) ProtoMessage() {}
 
 func (x *RunBenchmarkRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[43]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2363,7 +2905,7 @@ func (x *RunBenchmarkRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunBenchmarkRequest.ProtoReflect.Descriptor instead.
 func (*RunBenchmarkRequest) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{43}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *RunBenchmarkRequest) GetQueryCount() uint32 {
@@ -2401,7 +2943,7 @@ type BenchmarkProgress struct {
 
 func (x *BenchmarkProgress) Reset() {
 	*x = BenchmarkProgress{}
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[44]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2413,7 +2955,7 @@ func (x *BenchmarkProgress) String() string {
 func (*BenchmarkProgress) ProtoMessage() {}
 
 func (x *BenchmarkProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[44]
+	mi := &file_proto_chronodb_v1_chronodb_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2426,7 +2968,7 @@ func (x *BenchmarkProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BenchmarkProgress.ProtoReflect.Descriptor instead.
 func (*BenchmarkProgress) Descriptor() ([]byte, []int) {
-	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{44}
+	return file_proto_chronodb_v1_chronodb_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *BenchmarkProgress) GetStage() string {
@@ -2475,7 +3017,10 @@ var File_proto_chronodb_v1_chronodb_proto protoreflect.FileDescriptor
 
 const file_proto_chronodb_v1_chronodb_proto_rawDesc = "" +
 	"\n" +
-	" proto/chronodb/v1/chronodb.proto\x12\vchronodb.v1\"\xf3\x01\n" +
+	" proto/chronodb/v1/chronodb.proto\x12\vchronodb.v1\"-\n" +
+	"\x03Tag\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"\xbc\x02\n" +
 	"\x04Edge\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x1a\n" +
 	"\x06vector\x18\x02 \x03(\x02B\x02\x10\x01R\x06vector\x12\x1d\n" +
@@ -2486,15 +3031,21 @@ const file_proto_chronodb_v1_chronodb_proto_rawDesc = "" +
 	"\brelation\x18\x06 \x01(\tR\brelation\x12\x1b\n" +
 	"\tfrom_node\x18\a \x01(\x04R\bfromNode\x12\x17\n" +
 	"\ato_node\x18\b \x01(\x04R\x06toNode\x12\x19\n" +
-	"\bcommit_t\x18\t \x01(\x03R\acommitT\"8\n" +
+	"\bcommit_t\x18\t \x01(\x03R\acommitT\x12!\n" +
+	"\fsuperseded_t\x18\n" +
+	" \x01(\x03R\vsupersededT\x12$\n" +
+	"\x04tags\x18\v \x03(\v2\x10.chronodb.v1.TagR\x04tags\"8\n" +
 	"\rIngestRequest\x12'\n" +
 	"\x05edges\x18\x01 \x03(\v2\x11.chronodb.v1.EdgeR\x05edges\"\"\n" +
 	"\x0eIngestResponse\x12\x10\n" +
-	"\x03ids\x18\x01 \x03(\x04R\x03ids\"_\n" +
+	"\x03ids\x18\x01 \x03(\x04R\x03ids\"\xbd\x01\n" +
 	"\rSearchRequest\x12%\n" +
 	"\fquery_vector\x18\x01 \x03(\x02B\x02\x10\x01R\vqueryVector\x12\f\n" +
 	"\x01k\x18\x02 \x01(\x05R\x01k\x12\x19\n" +
-	"\bvalid_at\x18\x03 \x01(\x03R\avalidAt\"\xa9\x01\n" +
+	"\bvalid_at\x18\x03 \x01(\x03R\avalidAt\x12\x13\n" +
+	"\x05as_of\x18\x04 \x01(\x03R\x04asOf\x12$\n" +
+	"\x04tags\x18\x05 \x03(\v2\x10.chronodb.v1.TagR\x04tags\x12!\n" +
+	"\fexpand_depth\x18\x06 \x01(\rR\vexpandDepth\"\xa1\x02\n" +
 	"\fSearchResult\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x1a\n" +
 	"\bdistance\x18\x02 \x01(\x02R\bdistance\x12\x18\n" +
@@ -2502,22 +3053,48 @@ const file_proto_chronodb_v1_chronodb_proto_rawDesc = "" +
 	"\n" +
 	"valid_from\x18\x04 \x01(\x03R\tvalidFrom\x12\x19\n" +
 	"\bvalid_to\x18\x05 \x01(\x03R\avalidTo\x12\x19\n" +
-	"\bcommit_t\x18\x06 \x01(\x03R\acommitT\"E\n" +
+	"\bcommit_t\x18\x06 \x01(\x03R\acommitT\x12\x1a\n" +
+	"\brelation\x18\a \x01(\tR\brelation\x12\x1b\n" +
+	"\tfrom_node\x18\b \x01(\x04R\bfromNode\x12\x17\n" +
+	"\ato_node\x18\t \x01(\x04R\x06toNode\x12$\n" +
+	"\x04tags\x18\n" +
+	" \x03(\v2\x10.chronodb.v1.TagR\x04tags\"\xac\x01\n" +
 	"\x0eSearchResponse\x123\n" +
-	"\aresults\x18\x01 \x03(\v2\x19.chronodb.v1.SearchResultR\aresults\"!\n" +
+	"\aresults\x18\x01 \x03(\v2\x19.chronodb.v1.SearchResultR\aresults\x126\n" +
+	"\bexpanded\x18\x02 \x03(\v2\x1a.chronodb.v1.TraversedEdgeR\bexpanded\x12-\n" +
+	"\x12expanded_truncated\x18\x03 \x01(\bR\x11expandedTruncated\"\x8b\x02\n" +
+	"\x0fTraverseRequest\x12\x1f\n" +
+	"\vstart_nodes\x18\x01 \x03(\x04R\n" +
+	"startNodes\x12\x14\n" +
+	"\x05depth\x18\x02 \x01(\rR\x05depth\x12\x19\n" +
+	"\bvalid_at\x18\x03 \x01(\x03R\avalidAt\x12\x13\n" +
+	"\x05as_of\x18\x04 \x01(\x03R\x04asOf\x12\x1c\n" +
+	"\trelations\x18\x05 \x03(\tR\trelations\x124\n" +
+	"\tdirection\x18\x06 \x01(\x0e2\x16.chronodb.v1.DirectionR\tdirection\x12\x14\n" +
+	"\x05limit\x18\a \x01(\rR\x05limit\x12'\n" +
+	"\x0finclude_vectors\x18\b \x01(\bR\x0eincludeVectors\"b\n" +
+	"\x10TraverseResponse\x120\n" +
+	"\x05edges\x18\x01 \x03(\v2\x1a.chronodb.v1.TraversedEdgeR\x05edges\x12\x1c\n" +
+	"\ttruncated\x18\x02 \x01(\bR\ttruncated\"H\n" +
+	"\rTraversedEdge\x12%\n" +
+	"\x04edge\x18\x01 \x01(\v2\x11.chronodb.v1.EdgeR\x04edge\x12\x10\n" +
+	"\x03hop\x18\x02 \x01(\rR\x03hop\"D\n" +
 	"\rDeleteRequest\x12\x10\n" +
-	"\x03ids\x18\x01 \x03(\x04R\x03ids\"*\n" +
+	"\x03ids\x18\x01 \x03(\x04R\x03ids\x12!\n" +
+	"\fkeep_history\x18\x02 \x01(\bR\vkeepHistory\"*\n" +
 	"\x0eDeleteResponse\x12\x18\n" +
-	"\adeleted\x18\x01 \x01(\rR\adeleted\";\n" +
+	"\adeleted\x18\x01 \x01(\rR\adeleted\"P\n" +
 	"\x0eGetEdgeRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x19\n" +
-	"\bvalid_at\x18\x02 \x01(\x03R\avalidAt\"8\n" +
+	"\bvalid_at\x18\x02 \x01(\x03R\avalidAt\x12\x13\n" +
+	"\x05as_of\x18\x03 \x01(\x03R\x04asOf\"8\n" +
 	"\x0fGetEdgeResponse\x12%\n" +
-	"\x04edge\x18\x01 \x01(\v2\x11.chronodb.v1.EdgeR\x04edge\"[\n" +
+	"\x04edge\x18\x01 \x01(\v2\x11.chronodb.v1.EdgeR\x04edge\"p\n" +
 	"\x10ListEdgesRequest\x12\x14\n" +
 	"\x05limit\x18\x01 \x01(\rR\x05limit\x12\x16\n" +
 	"\x06offset\x18\x02 \x01(\x04R\x06offset\x12\x19\n" +
-	"\bvalid_at\x18\x03 \x01(\x03R\avalidAt\"]\n" +
+	"\bvalid_at\x18\x03 \x01(\x03R\avalidAt\x12\x13\n" +
+	"\x05as_of\x18\x04 \x01(\x03R\x04asOf\"]\n" +
 	"\x11ListEdgesResponse\x12'\n" +
 	"\x05edges\x18\x01 \x03(\v2\x11.chronodb.v1.EdgeR\x05edges\x12\x1f\n" +
 	"\vnext_offset\x18\x02 \x01(\x04R\n" +
@@ -2527,7 +3104,14 @@ const file_proto_chronodb_v1_chronodb_proto_rawDesc = "" +
 	"\bvalid_to\x18\x02 \x01(\x03R\avalidTo\x12\x19\n" +
 	"\bcommit_t\x18\x03 \x01(\x03R\acommitT\"+\n" +
 	"\x11CloseEdgeResponse\x12\x16\n" +
-	"\x06closed\x18\x01 \x01(\bR\x06closed\"#\n" +
+	"\x06closed\x18\x01 \x01(\bR\x06closed\"g\n" +
+	"\x14SupersedeEdgeRequest\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x0e\n" +
+	"\x02at\x18\x02 \x01(\x03R\x02at\x12/\n" +
+	"\tsuccessor\x18\x03 \x01(\v2\x11.chronodb.v1.EdgeR\tsuccessor\"B\n" +
+	"\x15SupersedeEdgeResponse\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x04R\x02id\x12\x19\n" +
+	"\bcommit_t\x18\x02 \x01(\x03R\acommitT\"#\n" +
 	"\x11GetHistoryRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x04R\x02id\"C\n" +
 	"\x12GetHistoryResponse\x12-\n" +
@@ -2638,16 +3222,22 @@ const file_proto_chronodb_v1_chronodb_proto_rawDesc = "" +
 	"\x0fmean_latency_ms\x18\x04 \x01(\x02R\rmeanLatencyMs\x12 \n" +
 	"\frecall_at_10\x18\x05 \x01(\x02R\n" +
 	"recallAt10\x12\x12\n" +
-	"\x04done\x18\x06 \x01(\bR\x04done2\xcc\f\n" +
+	"\x04done\x18\x06 \x01(\bR\x04done*D\n" +
+	"\tDirection\x12\x11\n" +
+	"\rDIRECTION_OUT\x10\x00\x12\x10\n" +
+	"\fDIRECTION_IN\x10\x01\x12\x12\n" +
+	"\x0eDIRECTION_BOTH\x10\x022\xed\r\n" +
 	"\x0fChronoDBService\x12C\n" +
 	"\x06Ingest\x12\x1a.chronodb.v1.IngestRequest\x1a\x1b.chronodb.v1.IngestResponse(\x01\x12A\n" +
 	"\x06Search\x12\x1a.chronodb.v1.SearchRequest\x1a\x1b.chronodb.v1.SearchResponse\x12A\n" +
 	"\x06Delete\x12\x1a.chronodb.v1.DeleteRequest\x1a\x1b.chronodb.v1.DeleteResponse\x12D\n" +
 	"\aGetEdge\x12\x1b.chronodb.v1.GetEdgeRequest\x1a\x1c.chronodb.v1.GetEdgeResponse\x12J\n" +
 	"\tListEdges\x12\x1d.chronodb.v1.ListEdgesRequest\x1a\x1e.chronodb.v1.ListEdgesResponse\x12J\n" +
-	"\tCloseEdge\x12\x1d.chronodb.v1.CloseEdgeRequest\x1a\x1e.chronodb.v1.CloseEdgeResponse\x12M\n" +
+	"\tCloseEdge\x12\x1d.chronodb.v1.CloseEdgeRequest\x1a\x1e.chronodb.v1.CloseEdgeResponse\x12V\n" +
+	"\rSupersedeEdge\x12!.chronodb.v1.SupersedeEdgeRequest\x1a\".chronodb.v1.SupersedeEdgeResponse\x12M\n" +
 	"\n" +
-	"GetHistory\x12\x1e.chronodb.v1.GetHistoryRequest\x1a\x1f.chronodb.v1.GetHistoryResponse\x12S\n" +
+	"GetHistory\x12\x1e.chronodb.v1.GetHistoryRequest\x1a\x1f.chronodb.v1.GetHistoryResponse\x12G\n" +
+	"\bTraverse\x12\x1c.chronodb.v1.TraverseRequest\x1a\x1d.chronodb.v1.TraverseResponse\x12S\n" +
 	"\fGetNeighbors\x12 .chronodb.v1.GetNeighborsRequest\x1a!.chronodb.v1.GetNeighborsResponse\x12_\n" +
 	"\x10CompareSnapshots\x12$.chronodb.v1.CompareSnapshotsRequest\x1a%.chronodb.v1.CompareSnapshotsResponse\x12X\n" +
 	"\x10StreamProjection\x12$.chronodb.v1.StreamProjectionRequest\x1a\x1c.chronodb.v1.ProjectionBatch0\x01\x12G\n" +
@@ -2674,113 +3264,133 @@ func file_proto_chronodb_v1_chronodb_proto_rawDescGZIP() []byte {
 	return file_proto_chronodb_v1_chronodb_proto_rawDescData
 }
 
-var file_proto_chronodb_v1_chronodb_proto_msgTypes = make([]protoimpl.MessageInfo, 46)
+var file_proto_chronodb_v1_chronodb_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_proto_chronodb_v1_chronodb_proto_msgTypes = make([]protoimpl.MessageInfo, 52)
 var file_proto_chronodb_v1_chronodb_proto_goTypes = []any{
-	(*Edge)(nil),                          // 0: chronodb.v1.Edge
-	(*IngestRequest)(nil),                 // 1: chronodb.v1.IngestRequest
-	(*IngestResponse)(nil),                // 2: chronodb.v1.IngestResponse
-	(*SearchRequest)(nil),                 // 3: chronodb.v1.SearchRequest
-	(*SearchResult)(nil),                  // 4: chronodb.v1.SearchResult
-	(*SearchResponse)(nil),                // 5: chronodb.v1.SearchResponse
-	(*DeleteRequest)(nil),                 // 6: chronodb.v1.DeleteRequest
-	(*DeleteResponse)(nil),                // 7: chronodb.v1.DeleteResponse
-	(*GetEdgeRequest)(nil),                // 8: chronodb.v1.GetEdgeRequest
-	(*GetEdgeResponse)(nil),               // 9: chronodb.v1.GetEdgeResponse
-	(*ListEdgesRequest)(nil),              // 10: chronodb.v1.ListEdgesRequest
-	(*ListEdgesResponse)(nil),             // 11: chronodb.v1.ListEdgesResponse
-	(*CloseEdgeRequest)(nil),              // 12: chronodb.v1.CloseEdgeRequest
-	(*CloseEdgeResponse)(nil),             // 13: chronodb.v1.CloseEdgeResponse
-	(*GetHistoryRequest)(nil),             // 14: chronodb.v1.GetHistoryRequest
-	(*GetHistoryResponse)(nil),            // 15: chronodb.v1.GetHistoryResponse
-	(*GetNeighborsRequest)(nil),           // 16: chronodb.v1.GetNeighborsRequest
-	(*GetNeighborsResponse)(nil),          // 17: chronodb.v1.GetNeighborsResponse
-	(*GraphEdge)(nil),                     // 18: chronodb.v1.GraphEdge
-	(*CompareSnapshotsRequest)(nil),       // 19: chronodb.v1.CompareSnapshotsRequest
-	(*CompareSnapshotsResponse)(nil),      // 20: chronodb.v1.CompareSnapshotsResponse
-	(*StreamProjectionRequest)(nil),       // 21: chronodb.v1.StreamProjectionRequest
-	(*ProjectionPoint)(nil),               // 22: chronodb.v1.ProjectionPoint
-	(*ProjectionBatch)(nil),               // 23: chronodb.v1.ProjectionBatch
-	(*GetStatsRequest)(nil),               // 24: chronodb.v1.GetStatsRequest
-	(*GetStatsResponse)(nil),              // 25: chronodb.v1.GetStatsResponse
-	(*HealthRequest)(nil),                 // 26: chronodb.v1.HealthRequest
-	(*HealthResponse)(nil),                // 27: chronodb.v1.HealthResponse
-	(*LoginRequest)(nil),                  // 28: chronodb.v1.LoginRequest
-	(*LoginResponse)(nil),                 // 29: chronodb.v1.LoginResponse
-	(*WhoAmIRequest)(nil),                 // 30: chronodb.v1.WhoAmIRequest
-	(*WhoAmIResponse)(nil),                // 31: chronodb.v1.WhoAmIResponse
-	(*LogoutRequest)(nil),                 // 32: chronodb.v1.LogoutRequest
-	(*LogoutResponse)(nil),                // 33: chronodb.v1.LogoutResponse
-	(*ConnectionSettings)(nil),            // 34: chronodb.v1.ConnectionSettings
-	(*SetConnectionSettingsRequest)(nil),  // 35: chronodb.v1.SetConnectionSettingsRequest
-	(*SetConnectionSettingsResponse)(nil), // 36: chronodb.v1.SetConnectionSettingsResponse
-	(*GetConnectionSettingsRequest)(nil),  // 37: chronodb.v1.GetConnectionSettingsRequest
-	(*GetConnectionSettingsResponse)(nil), // 38: chronodb.v1.GetConnectionSettingsResponse
-	(*ExportSnapshotRequest)(nil),         // 39: chronodb.v1.ExportSnapshotRequest
-	(*ExportProgress)(nil),                // 40: chronodb.v1.ExportProgress
-	(*RestoreSnapshotRequest)(nil),        // 41: chronodb.v1.RestoreSnapshotRequest
-	(*RestoreProgress)(nil),               // 42: chronodb.v1.RestoreProgress
-	(*RunBenchmarkRequest)(nil),           // 43: chronodb.v1.RunBenchmarkRequest
-	(*BenchmarkProgress)(nil),             // 44: chronodb.v1.BenchmarkProgress
-	nil,                                   // 45: chronodb.v1.GetStatsResponse.RelationDistributionEntry
+	(Direction)(0),                        // 0: chronodb.v1.Direction
+	(*Tag)(nil),                           // 1: chronodb.v1.Tag
+	(*Edge)(nil),                          // 2: chronodb.v1.Edge
+	(*IngestRequest)(nil),                 // 3: chronodb.v1.IngestRequest
+	(*IngestResponse)(nil),                // 4: chronodb.v1.IngestResponse
+	(*SearchRequest)(nil),                 // 5: chronodb.v1.SearchRequest
+	(*SearchResult)(nil),                  // 6: chronodb.v1.SearchResult
+	(*SearchResponse)(nil),                // 7: chronodb.v1.SearchResponse
+	(*TraverseRequest)(nil),               // 8: chronodb.v1.TraverseRequest
+	(*TraverseResponse)(nil),              // 9: chronodb.v1.TraverseResponse
+	(*TraversedEdge)(nil),                 // 10: chronodb.v1.TraversedEdge
+	(*DeleteRequest)(nil),                 // 11: chronodb.v1.DeleteRequest
+	(*DeleteResponse)(nil),                // 12: chronodb.v1.DeleteResponse
+	(*GetEdgeRequest)(nil),                // 13: chronodb.v1.GetEdgeRequest
+	(*GetEdgeResponse)(nil),               // 14: chronodb.v1.GetEdgeResponse
+	(*ListEdgesRequest)(nil),              // 15: chronodb.v1.ListEdgesRequest
+	(*ListEdgesResponse)(nil),             // 16: chronodb.v1.ListEdgesResponse
+	(*CloseEdgeRequest)(nil),              // 17: chronodb.v1.CloseEdgeRequest
+	(*CloseEdgeResponse)(nil),             // 18: chronodb.v1.CloseEdgeResponse
+	(*SupersedeEdgeRequest)(nil),          // 19: chronodb.v1.SupersedeEdgeRequest
+	(*SupersedeEdgeResponse)(nil),         // 20: chronodb.v1.SupersedeEdgeResponse
+	(*GetHistoryRequest)(nil),             // 21: chronodb.v1.GetHistoryRequest
+	(*GetHistoryResponse)(nil),            // 22: chronodb.v1.GetHistoryResponse
+	(*GetNeighborsRequest)(nil),           // 23: chronodb.v1.GetNeighborsRequest
+	(*GetNeighborsResponse)(nil),          // 24: chronodb.v1.GetNeighborsResponse
+	(*GraphEdge)(nil),                     // 25: chronodb.v1.GraphEdge
+	(*CompareSnapshotsRequest)(nil),       // 26: chronodb.v1.CompareSnapshotsRequest
+	(*CompareSnapshotsResponse)(nil),      // 27: chronodb.v1.CompareSnapshotsResponse
+	(*StreamProjectionRequest)(nil),       // 28: chronodb.v1.StreamProjectionRequest
+	(*ProjectionPoint)(nil),               // 29: chronodb.v1.ProjectionPoint
+	(*ProjectionBatch)(nil),               // 30: chronodb.v1.ProjectionBatch
+	(*GetStatsRequest)(nil),               // 31: chronodb.v1.GetStatsRequest
+	(*GetStatsResponse)(nil),              // 32: chronodb.v1.GetStatsResponse
+	(*HealthRequest)(nil),                 // 33: chronodb.v1.HealthRequest
+	(*HealthResponse)(nil),                // 34: chronodb.v1.HealthResponse
+	(*LoginRequest)(nil),                  // 35: chronodb.v1.LoginRequest
+	(*LoginResponse)(nil),                 // 36: chronodb.v1.LoginResponse
+	(*WhoAmIRequest)(nil),                 // 37: chronodb.v1.WhoAmIRequest
+	(*WhoAmIResponse)(nil),                // 38: chronodb.v1.WhoAmIResponse
+	(*LogoutRequest)(nil),                 // 39: chronodb.v1.LogoutRequest
+	(*LogoutResponse)(nil),                // 40: chronodb.v1.LogoutResponse
+	(*ConnectionSettings)(nil),            // 41: chronodb.v1.ConnectionSettings
+	(*SetConnectionSettingsRequest)(nil),  // 42: chronodb.v1.SetConnectionSettingsRequest
+	(*SetConnectionSettingsResponse)(nil), // 43: chronodb.v1.SetConnectionSettingsResponse
+	(*GetConnectionSettingsRequest)(nil),  // 44: chronodb.v1.GetConnectionSettingsRequest
+	(*GetConnectionSettingsResponse)(nil), // 45: chronodb.v1.GetConnectionSettingsResponse
+	(*ExportSnapshotRequest)(nil),         // 46: chronodb.v1.ExportSnapshotRequest
+	(*ExportProgress)(nil),                // 47: chronodb.v1.ExportProgress
+	(*RestoreSnapshotRequest)(nil),        // 48: chronodb.v1.RestoreSnapshotRequest
+	(*RestoreProgress)(nil),               // 49: chronodb.v1.RestoreProgress
+	(*RunBenchmarkRequest)(nil),           // 50: chronodb.v1.RunBenchmarkRequest
+	(*BenchmarkProgress)(nil),             // 51: chronodb.v1.BenchmarkProgress
+	nil,                                   // 52: chronodb.v1.GetStatsResponse.RelationDistributionEntry
 }
 var file_proto_chronodb_v1_chronodb_proto_depIdxs = []int32{
-	0,  // 0: chronodb.v1.IngestRequest.edges:type_name -> chronodb.v1.Edge
-	4,  // 1: chronodb.v1.SearchResponse.results:type_name -> chronodb.v1.SearchResult
-	0,  // 2: chronodb.v1.GetEdgeResponse.edge:type_name -> chronodb.v1.Edge
-	0,  // 3: chronodb.v1.ListEdgesResponse.edges:type_name -> chronodb.v1.Edge
-	0,  // 4: chronodb.v1.GetHistoryResponse.versions:type_name -> chronodb.v1.Edge
-	0,  // 5: chronodb.v1.GetNeighborsResponse.nodes:type_name -> chronodb.v1.Edge
-	18, // 6: chronodb.v1.GetNeighborsResponse.links:type_name -> chronodb.v1.GraphEdge
-	22, // 7: chronodb.v1.ProjectionBatch.points:type_name -> chronodb.v1.ProjectionPoint
-	45, // 8: chronodb.v1.GetStatsResponse.relation_distribution:type_name -> chronodb.v1.GetStatsResponse.RelationDistributionEntry
-	34, // 9: chronodb.v1.SetConnectionSettingsRequest.settings:type_name -> chronodb.v1.ConnectionSettings
-	34, // 10: chronodb.v1.SetConnectionSettingsResponse.settings:type_name -> chronodb.v1.ConnectionSettings
-	34, // 11: chronodb.v1.GetConnectionSettingsResponse.settings:type_name -> chronodb.v1.ConnectionSettings
-	1,  // 12: chronodb.v1.ChronoDBService.Ingest:input_type -> chronodb.v1.IngestRequest
-	3,  // 13: chronodb.v1.ChronoDBService.Search:input_type -> chronodb.v1.SearchRequest
-	6,  // 14: chronodb.v1.ChronoDBService.Delete:input_type -> chronodb.v1.DeleteRequest
-	8,  // 15: chronodb.v1.ChronoDBService.GetEdge:input_type -> chronodb.v1.GetEdgeRequest
-	10, // 16: chronodb.v1.ChronoDBService.ListEdges:input_type -> chronodb.v1.ListEdgesRequest
-	12, // 17: chronodb.v1.ChronoDBService.CloseEdge:input_type -> chronodb.v1.CloseEdgeRequest
-	14, // 18: chronodb.v1.ChronoDBService.GetHistory:input_type -> chronodb.v1.GetHistoryRequest
-	16, // 19: chronodb.v1.ChronoDBService.GetNeighbors:input_type -> chronodb.v1.GetNeighborsRequest
-	19, // 20: chronodb.v1.ChronoDBService.CompareSnapshots:input_type -> chronodb.v1.CompareSnapshotsRequest
-	21, // 21: chronodb.v1.ChronoDBService.StreamProjection:input_type -> chronodb.v1.StreamProjectionRequest
-	24, // 22: chronodb.v1.ChronoDBService.GetStats:input_type -> chronodb.v1.GetStatsRequest
-	26, // 23: chronodb.v1.ChronoDBService.Health:input_type -> chronodb.v1.HealthRequest
-	28, // 24: chronodb.v1.ChronoDBService.Login:input_type -> chronodb.v1.LoginRequest
-	30, // 25: chronodb.v1.ChronoDBService.WhoAmI:input_type -> chronodb.v1.WhoAmIRequest
-	32, // 26: chronodb.v1.ChronoDBService.Logout:input_type -> chronodb.v1.LogoutRequest
-	35, // 27: chronodb.v1.ChronoDBService.SetConnectionSettings:input_type -> chronodb.v1.SetConnectionSettingsRequest
-	37, // 28: chronodb.v1.ChronoDBService.GetConnectionSettings:input_type -> chronodb.v1.GetConnectionSettingsRequest
-	39, // 29: chronodb.v1.ChronoDBService.ExportSnapshot:input_type -> chronodb.v1.ExportSnapshotRequest
-	41, // 30: chronodb.v1.ChronoDBService.RestoreSnapshot:input_type -> chronodb.v1.RestoreSnapshotRequest
-	43, // 31: chronodb.v1.ChronoDBService.RunBenchmark:input_type -> chronodb.v1.RunBenchmarkRequest
-	2,  // 32: chronodb.v1.ChronoDBService.Ingest:output_type -> chronodb.v1.IngestResponse
-	5,  // 33: chronodb.v1.ChronoDBService.Search:output_type -> chronodb.v1.SearchResponse
-	7,  // 34: chronodb.v1.ChronoDBService.Delete:output_type -> chronodb.v1.DeleteResponse
-	9,  // 35: chronodb.v1.ChronoDBService.GetEdge:output_type -> chronodb.v1.GetEdgeResponse
-	11, // 36: chronodb.v1.ChronoDBService.ListEdges:output_type -> chronodb.v1.ListEdgesResponse
-	13, // 37: chronodb.v1.ChronoDBService.CloseEdge:output_type -> chronodb.v1.CloseEdgeResponse
-	15, // 38: chronodb.v1.ChronoDBService.GetHistory:output_type -> chronodb.v1.GetHistoryResponse
-	17, // 39: chronodb.v1.ChronoDBService.GetNeighbors:output_type -> chronodb.v1.GetNeighborsResponse
-	20, // 40: chronodb.v1.ChronoDBService.CompareSnapshots:output_type -> chronodb.v1.CompareSnapshotsResponse
-	23, // 41: chronodb.v1.ChronoDBService.StreamProjection:output_type -> chronodb.v1.ProjectionBatch
-	25, // 42: chronodb.v1.ChronoDBService.GetStats:output_type -> chronodb.v1.GetStatsResponse
-	27, // 43: chronodb.v1.ChronoDBService.Health:output_type -> chronodb.v1.HealthResponse
-	29, // 44: chronodb.v1.ChronoDBService.Login:output_type -> chronodb.v1.LoginResponse
-	31, // 45: chronodb.v1.ChronoDBService.WhoAmI:output_type -> chronodb.v1.WhoAmIResponse
-	33, // 46: chronodb.v1.ChronoDBService.Logout:output_type -> chronodb.v1.LogoutResponse
-	36, // 47: chronodb.v1.ChronoDBService.SetConnectionSettings:output_type -> chronodb.v1.SetConnectionSettingsResponse
-	38, // 48: chronodb.v1.ChronoDBService.GetConnectionSettings:output_type -> chronodb.v1.GetConnectionSettingsResponse
-	40, // 49: chronodb.v1.ChronoDBService.ExportSnapshot:output_type -> chronodb.v1.ExportProgress
-	42, // 50: chronodb.v1.ChronoDBService.RestoreSnapshot:output_type -> chronodb.v1.RestoreProgress
-	44, // 51: chronodb.v1.ChronoDBService.RunBenchmark:output_type -> chronodb.v1.BenchmarkProgress
-	32, // [32:52] is the sub-list for method output_type
-	12, // [12:32] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	1,  // 0: chronodb.v1.Edge.tags:type_name -> chronodb.v1.Tag
+	2,  // 1: chronodb.v1.IngestRequest.edges:type_name -> chronodb.v1.Edge
+	1,  // 2: chronodb.v1.SearchRequest.tags:type_name -> chronodb.v1.Tag
+	1,  // 3: chronodb.v1.SearchResult.tags:type_name -> chronodb.v1.Tag
+	6,  // 4: chronodb.v1.SearchResponse.results:type_name -> chronodb.v1.SearchResult
+	10, // 5: chronodb.v1.SearchResponse.expanded:type_name -> chronodb.v1.TraversedEdge
+	0,  // 6: chronodb.v1.TraverseRequest.direction:type_name -> chronodb.v1.Direction
+	10, // 7: chronodb.v1.TraverseResponse.edges:type_name -> chronodb.v1.TraversedEdge
+	2,  // 8: chronodb.v1.TraversedEdge.edge:type_name -> chronodb.v1.Edge
+	2,  // 9: chronodb.v1.GetEdgeResponse.edge:type_name -> chronodb.v1.Edge
+	2,  // 10: chronodb.v1.ListEdgesResponse.edges:type_name -> chronodb.v1.Edge
+	2,  // 11: chronodb.v1.SupersedeEdgeRequest.successor:type_name -> chronodb.v1.Edge
+	2,  // 12: chronodb.v1.GetHistoryResponse.versions:type_name -> chronodb.v1.Edge
+	2,  // 13: chronodb.v1.GetNeighborsResponse.nodes:type_name -> chronodb.v1.Edge
+	25, // 14: chronodb.v1.GetNeighborsResponse.links:type_name -> chronodb.v1.GraphEdge
+	29, // 15: chronodb.v1.ProjectionBatch.points:type_name -> chronodb.v1.ProjectionPoint
+	52, // 16: chronodb.v1.GetStatsResponse.relation_distribution:type_name -> chronodb.v1.GetStatsResponse.RelationDistributionEntry
+	41, // 17: chronodb.v1.SetConnectionSettingsRequest.settings:type_name -> chronodb.v1.ConnectionSettings
+	41, // 18: chronodb.v1.SetConnectionSettingsResponse.settings:type_name -> chronodb.v1.ConnectionSettings
+	41, // 19: chronodb.v1.GetConnectionSettingsResponse.settings:type_name -> chronodb.v1.ConnectionSettings
+	3,  // 20: chronodb.v1.ChronoDBService.Ingest:input_type -> chronodb.v1.IngestRequest
+	5,  // 21: chronodb.v1.ChronoDBService.Search:input_type -> chronodb.v1.SearchRequest
+	11, // 22: chronodb.v1.ChronoDBService.Delete:input_type -> chronodb.v1.DeleteRequest
+	13, // 23: chronodb.v1.ChronoDBService.GetEdge:input_type -> chronodb.v1.GetEdgeRequest
+	15, // 24: chronodb.v1.ChronoDBService.ListEdges:input_type -> chronodb.v1.ListEdgesRequest
+	17, // 25: chronodb.v1.ChronoDBService.CloseEdge:input_type -> chronodb.v1.CloseEdgeRequest
+	19, // 26: chronodb.v1.ChronoDBService.SupersedeEdge:input_type -> chronodb.v1.SupersedeEdgeRequest
+	21, // 27: chronodb.v1.ChronoDBService.GetHistory:input_type -> chronodb.v1.GetHistoryRequest
+	8,  // 28: chronodb.v1.ChronoDBService.Traverse:input_type -> chronodb.v1.TraverseRequest
+	23, // 29: chronodb.v1.ChronoDBService.GetNeighbors:input_type -> chronodb.v1.GetNeighborsRequest
+	26, // 30: chronodb.v1.ChronoDBService.CompareSnapshots:input_type -> chronodb.v1.CompareSnapshotsRequest
+	28, // 31: chronodb.v1.ChronoDBService.StreamProjection:input_type -> chronodb.v1.StreamProjectionRequest
+	31, // 32: chronodb.v1.ChronoDBService.GetStats:input_type -> chronodb.v1.GetStatsRequest
+	33, // 33: chronodb.v1.ChronoDBService.Health:input_type -> chronodb.v1.HealthRequest
+	35, // 34: chronodb.v1.ChronoDBService.Login:input_type -> chronodb.v1.LoginRequest
+	37, // 35: chronodb.v1.ChronoDBService.WhoAmI:input_type -> chronodb.v1.WhoAmIRequest
+	39, // 36: chronodb.v1.ChronoDBService.Logout:input_type -> chronodb.v1.LogoutRequest
+	42, // 37: chronodb.v1.ChronoDBService.SetConnectionSettings:input_type -> chronodb.v1.SetConnectionSettingsRequest
+	44, // 38: chronodb.v1.ChronoDBService.GetConnectionSettings:input_type -> chronodb.v1.GetConnectionSettingsRequest
+	46, // 39: chronodb.v1.ChronoDBService.ExportSnapshot:input_type -> chronodb.v1.ExportSnapshotRequest
+	48, // 40: chronodb.v1.ChronoDBService.RestoreSnapshot:input_type -> chronodb.v1.RestoreSnapshotRequest
+	50, // 41: chronodb.v1.ChronoDBService.RunBenchmark:input_type -> chronodb.v1.RunBenchmarkRequest
+	4,  // 42: chronodb.v1.ChronoDBService.Ingest:output_type -> chronodb.v1.IngestResponse
+	7,  // 43: chronodb.v1.ChronoDBService.Search:output_type -> chronodb.v1.SearchResponse
+	12, // 44: chronodb.v1.ChronoDBService.Delete:output_type -> chronodb.v1.DeleteResponse
+	14, // 45: chronodb.v1.ChronoDBService.GetEdge:output_type -> chronodb.v1.GetEdgeResponse
+	16, // 46: chronodb.v1.ChronoDBService.ListEdges:output_type -> chronodb.v1.ListEdgesResponse
+	18, // 47: chronodb.v1.ChronoDBService.CloseEdge:output_type -> chronodb.v1.CloseEdgeResponse
+	20, // 48: chronodb.v1.ChronoDBService.SupersedeEdge:output_type -> chronodb.v1.SupersedeEdgeResponse
+	22, // 49: chronodb.v1.ChronoDBService.GetHistory:output_type -> chronodb.v1.GetHistoryResponse
+	9,  // 50: chronodb.v1.ChronoDBService.Traverse:output_type -> chronodb.v1.TraverseResponse
+	24, // 51: chronodb.v1.ChronoDBService.GetNeighbors:output_type -> chronodb.v1.GetNeighborsResponse
+	27, // 52: chronodb.v1.ChronoDBService.CompareSnapshots:output_type -> chronodb.v1.CompareSnapshotsResponse
+	30, // 53: chronodb.v1.ChronoDBService.StreamProjection:output_type -> chronodb.v1.ProjectionBatch
+	32, // 54: chronodb.v1.ChronoDBService.GetStats:output_type -> chronodb.v1.GetStatsResponse
+	34, // 55: chronodb.v1.ChronoDBService.Health:output_type -> chronodb.v1.HealthResponse
+	36, // 56: chronodb.v1.ChronoDBService.Login:output_type -> chronodb.v1.LoginResponse
+	38, // 57: chronodb.v1.ChronoDBService.WhoAmI:output_type -> chronodb.v1.WhoAmIResponse
+	40, // 58: chronodb.v1.ChronoDBService.Logout:output_type -> chronodb.v1.LogoutResponse
+	43, // 59: chronodb.v1.ChronoDBService.SetConnectionSettings:output_type -> chronodb.v1.SetConnectionSettingsResponse
+	45, // 60: chronodb.v1.ChronoDBService.GetConnectionSettings:output_type -> chronodb.v1.GetConnectionSettingsResponse
+	47, // 61: chronodb.v1.ChronoDBService.ExportSnapshot:output_type -> chronodb.v1.ExportProgress
+	49, // 62: chronodb.v1.ChronoDBService.RestoreSnapshot:output_type -> chronodb.v1.RestoreProgress
+	51, // 63: chronodb.v1.ChronoDBService.RunBenchmark:output_type -> chronodb.v1.BenchmarkProgress
+	42, // [42:64] is the sub-list for method output_type
+	20, // [20:42] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_proto_chronodb_v1_chronodb_proto_init() }
@@ -2793,13 +3403,14 @@ func file_proto_chronodb_v1_chronodb_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_chronodb_v1_chronodb_proto_rawDesc), len(file_proto_chronodb_v1_chronodb_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   46,
+			NumEnums:      1,
+			NumMessages:   52,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_proto_chronodb_v1_chronodb_proto_goTypes,
 		DependencyIndexes: file_proto_chronodb_v1_chronodb_proto_depIdxs,
+		EnumInfos:         file_proto_chronodb_v1_chronodb_proto_enumTypes,
 		MessageInfos:      file_proto_chronodb_v1_chronodb_proto_msgTypes,
 	}.Build()
 	File_proto_chronodb_v1_chronodb_proto = out.File

@@ -1,7 +1,10 @@
 package engine
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/chronodb-oss/chronodb/internal/core"
 	"github.com/chronodb-oss/chronodb/internal/index"
@@ -18,9 +21,14 @@ const MaxSearchK = 10_000
 
 // QueryOptions configures fused vector (+ optional attribute + temporal + graph) retrieval.
 type QueryOptions struct {
-	K           int
-	ValidAt     int64 // vector.NoTemporalFilter (-1) skips temporal checks
-	Attributes  map[uint32]string
+	K       int
+	ValidAt int64 // vector.NoTemporalFilter (-1) skips temporal checks
+	// AsOf answers as the database knew things at this transaction time (Unix nanoseconds).
+	// 0 means the latest state; future times fail with index.ErrFutureAsOf.
+	AsOf       int64
+	Attributes map[uint32]string // key ID -> required value
+	// Tags are IDs of tags that every result must carry, in addition to Attributes.
+	Tags        []uint32
 	ExpandGraph bool
 	GraphDepth  int // when ExpandGraph: clamped to [1, MaxGraphExpandDepth]; 0 means 1
 }
@@ -47,7 +55,7 @@ func NewExecutor(idx *index.CompositeIndexer) *Executor {
 	return &Executor{idx: idx}
 }
 
-// AddEdge persists and indexes an edge (bitmap + graph + vector).
+// AddEdge persists and indexes an edge (bitmap + graph + vector), stamping its CommitT.
 func (e *Executor) AddEdge(edge *core.Edge) error {
 	return e.idx.AddEdge(edge)
 }
@@ -57,9 +65,32 @@ func (e *Executor) IngestBatch(edges []*core.Edge) error {
 	return e.idx.IngestBatch(edges)
 }
 
-// DeleteEdge removes one edge from storage and all indexes.
+// DeleteEdge erases one edge and its history from storage and all indexes.
 func (e *Executor) DeleteEdge(id uint64) (bool, error) {
 	return e.idx.DeleteEdge(id)
+}
+
+// GetEdge returns an edge as of transaction time asOf (0 means the latest version).
+func (e *Executor) GetEdge(id uint64, asOf int64) (*core.Edge, error) {
+	if asOf == 0 {
+		return e.idx.Store().GetEdge(id)
+	}
+	if err := e.idx.Settle(asOf); err != nil {
+		return nil, err
+	}
+	return e.idx.Store().GetEdgeAsOf(id, asOf)
+}
+
+// StreamEdges calls fn with every edge as of transaction time asOf (0 means the latest state),
+// in ID order.
+func (e *Executor) StreamEdges(asOf int64, fn func(*core.Edge) error) error {
+	if asOf == 0 {
+		return e.idx.Store().StreamEdgesByPrefix(badger.PrefixEdge, 0, fn)
+	}
+	if err := e.idx.Settle(asOf); err != nil {
+		return err
+	}
+	return e.idx.Store().StreamEdgesAsOf(asOf, fn)
 }
 
 // ExecuteSearch runs vector search (with optional attribute bitmap + temporal filters),
@@ -74,21 +105,34 @@ func (e *Executor) ExecuteSearch(queryVec []float32, opts QueryOptions) (*QueryR
 	}
 	validAt := opts.ValidAt
 
-	vs, err := e.idx.VectorSearch(queryVec, k, validAt, opts.Attributes)
+	if opts.AsOf != 0 {
+		if err := e.idx.Settle(opts.AsOf); err != nil {
+			return nil, err
+		}
+	}
+
+	tags, ok := e.idx.Bitmaps().TagIDs(opts.Attributes)
+	if !ok {
+		return &QueryResult{}, nil // no edge carries a tag that was never interned
+	}
+	tags = append(tags, opts.Tags...)
+	vs, err := e.idx.VectorSearchAsOf(queryVec, k, validAt, opts.AsOf, tags)
 	if err != nil {
 		return nil, err
 	}
 
-	store := e.idx.Store()
 	hits := make([]*HitEdge, 0, len(vs))
 	for _, r := range vs {
-		ed, err := store.GetEdge(r.ID)
+		ed, err := e.GetEdge(r.ID, opts.AsOf)
+		if errors.Is(err, badger.ErrEdgeNotFound) {
+			continue // deleted since the index was searched
+		}
 		if err != nil {
-			// Stale vector index: edge removed from Badger but ID still in HNSW — skip hit.
-			if err == badger.ErrEdgeNotFound {
-				continue
-			}
 			return nil, err
+		}
+		// The edge may also have been closed or re-tagged since.
+		if (validAt != vector.NoTemporalFilter && !ed.IsValidAt(validAt)) || !hasTags(ed, tags) {
+			continue
 		}
 		hits = append(hits, &HitEdge{Edge: ed, Distance: r.Distance})
 	}
@@ -98,40 +142,44 @@ func (e *Executor) ExecuteSearch(queryVec []float32, opts QueryOptions) (*QueryR
 		return out, nil
 	}
 
-	depth := opts.GraphDepth
-	if depth < 1 {
-		depth = 1
-	}
-	if depth > MaxGraphExpandDepth {
-		depth = MaxGraphExpandDepth
-	}
-	bfsValid := validAt
-	if bfsValid == vector.NoTemporalFilter {
-		bfsValid = graph.NoTemporalFilter
-	}
-
-	ge := e.idx.Graph()
-	seen := make(map[uint64]struct{})
-	var expanded []*core.Edge
-
+	var start []uint64
 	for _, h := range hits {
-		if h.Edge == nil {
-			continue
-		}
-		for _, start := range []uint64{h.Edge.Source, h.Edge.Target} {
-			edges, err := ge.BFS(start, depth, bfsValid)
-			if err != nil {
-				return nil, fmt.Errorf("graph bfs from %d: %w", start, err)
-			}
-			for _, ee := range edges {
-				if _, ok := seen[ee.ID]; ok {
-					continue
-				}
-				seen[ee.ID] = struct{}{}
-				expanded = append(expanded, ee)
-			}
+		start = append(start, h.Edge.Source, h.Edge.Target)
+	}
+	walkAt := validAt
+	if walkAt == vector.NoTemporalFilter {
+		walkAt = graph.NoTemporalFilter
+	}
+	err = e.Walk(context.Background(), opts.AsOf, graph.WalkOptions{
+		Start:   start,
+		Depth:   min(max(opts.GraphDepth, 1), MaxGraphExpandDepth),
+		ValidAt: walkAt,
+	}, func(ed *core.Edge, _ int) (bool, error) {
+		out.Expanded = append(out.Expanded, ed)
+		return true, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("expand graph: %w", err)
+	}
+	return out, nil
+}
+
+// Walk follows edges breadth first through the graph as of transaction time asOf (0 means the
+// latest state). See graph.Engine.Walk.
+func (e *Executor) Walk(ctx context.Context, asOf int64, o graph.WalkOptions, fn func(e *core.Edge, hop int) (bool, error)) error {
+	if asOf != 0 {
+		if err := e.idx.Settle(asOf); err != nil {
+			return err
 		}
 	}
-	out.Expanded = expanded
-	return out, nil
+	return e.idx.Graph().AsOf(asOf).Walk(ctx, o, fn)
+}
+
+func hasTags(e *core.Edge, tags []uint32) bool {
+	for _, t := range tags {
+		if !slices.Contains(e.AttrIDs, t) {
+			return false
+		}
+	}
+	return true
 }

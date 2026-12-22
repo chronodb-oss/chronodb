@@ -3,6 +3,7 @@ package vector
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sync"
 
 	"github.com/RoaringBitmap/roaring"
@@ -19,575 +20,210 @@ type SearchResult struct {
 	Distance float32
 }
 
-// VectorIndex is the fused semantic index over edge embeddings.
-type VectorIndex interface {
-	Add(e *core.Edge) error
-	Search(q []float32, k int, validAt int64, filter *roaring.Bitmap) ([]SearchResult, error)
-}
-
-// TemporalVectorIndex is an in-memory HNSW: either SQ8 ([]int8) or raw float32 vectors, with a temporal side-table.
+// TemporalVectorIndex is an in-memory vector index over the current version of every edge, with
+// enough history beside it to answer searches as of an earlier commit time (see history.go).
 type TemporalVectorIndex struct {
-	cfg    IndexConfig
+	cfg IndexConfig
+	mu  sync.RWMutex
+	// Exactly one of these is set, depending on cfg.Type.
 	graph  *hnsw.Graph
 	floatG *hnsw.FloatGraph
-	mu     sync.RWMutex
-	meta   map[uint64]edgeMeta
-	// maxCommitT is the max CommitT seen among indexed edges (for snapshot delta catch-up).
-	maxCommitT int64
+	meta   []edgeMeta // of the current version, by graph slot
+
+	past     map[uint64][]pastVersion
+	detached map[uint64]struct{} // edges with a past version that has its own vector
 }
 
 const maxIndexedEdgeID = uint64(math.MaxUint32)
 
-func applySQ8GraphConfig(g *hnsw.Graph, cfg IndexConfig) {
-	g.M = cfg.M
-	g.Ml = 0.25
-	g.EfConstruction = cfg.EfConstruction
-	g.EfSearch = cfg.EfSearch
-	switch cfg.Metric {
-	case L2:
-		g.Distance = hnsw.EuclideanDistance
-		g.Metric = hnsw.MetricL2
-	default:
-		g.Distance = hnsw.CosineDistance
-		g.Metric = hnsw.MetricCosine
-	}
-}
-
-func applyFloatGraphConfig(g *hnsw.FloatGraph, cfg IndexConfig) {
-	g.M = cfg.M
-	g.Ml = 0.25
-	g.EfConstruction = cfg.EfConstruction
-	g.EfSearch = cfg.EfSearch
-	switch cfg.Metric {
-	case L2:
-		g.Distance = hnsw.EuclideanFloat32
-		g.Metric = hnsw.MetricL2
-	default:
-		g.Distance = hnsw.CosineFloat32
-		g.Metric = hnsw.MetricCosine
-	}
-}
-
 type edgeMeta struct {
-	ValidFrom int64
-	ValidTo   int64
+	commitT, validFrom, validTo int64
+	firstCommitT                int64 // of the oldest version, so as-of searches can skip later edges
 }
 
-// NewTemporalVectorIndex builds an empty index with default HNSW parameters (SQ8 / cosine).
+// embedding is a vector in the form the index stores: one of the two is set.
+type embedding struct {
+	q8  []int8
+	f32 []float32
+}
+
+func (v embedding) dims() int { return len(v.q8) + len(v.f32) }
+
+func (v embedding) equal(o embedding) bool {
+	return slices.Equal(v.q8, o.q8) && slices.Equal(v.f32, o.f32)
+}
+
+func (v embedding) clone() embedding {
+	return embedding{slices.Clone(v.q8), slices.Clone(v.f32)}
+}
+
+// NewTemporalVectorIndex builds an empty index with default parameters (SQ8, cosine).
 func NewTemporalVectorIndex() *TemporalVectorIndex {
 	return NewTemporalVectorIndexFromConfig(DefaultConfig())
 }
 
-// NewTemporalVectorIndexFromConfig builds an index from declarative config (SQ8 or float32 HNSW).
+// NewTemporalVectorIndexFromConfig builds an empty index from declarative config.
 func NewTemporalVectorIndexFromConfig(cfg IndexConfig) *TemporalVectorIndex {
 	t := &TemporalVectorIndex{
-		cfg:  cfg,
-		meta: make(map[uint64]edgeMeta),
+		cfg:      cfg,
+		past:     make(map[uint64][]pastVersion),
+		detached: make(map[uint64]struct{}),
 	}
-	switch cfg.Type {
-	case HNSW_FLAT:
-		fg := hnsw.NewFloatGraph()
-		applyFloatGraphConfig(fg, cfg)
-		t.floatG = fg
-	default:
-		g := hnsw.NewGraph()
-		applySQ8GraphConfig(g, cfg)
-		t.graph = g
+	metric := hnsw.MetricCosine
+	if cfg.Metric == L2 {
+		metric = hnsw.MetricL2
+	}
+	if cfg.Type == HNSW_FLAT {
+		t.floatG = hnsw.New[float32](metric)
+		t.floatG.M = cfg.M
+		setBeams(t.floatG, cfg)
+	} else {
+		t.graph = hnsw.New[int8](metric)
+		t.graph.M = cfg.M
+		setBeams(t.graph, cfg)
 	}
 	return t
 }
 
-// Graph returns the SQ8 HNSW graph, or nil when the index uses raw float32 (FloatGraph).
-func (t *TemporalVectorIndex) Graph() *hnsw.Graph { return t.graph }
-
-// FloatGraph returns the raw float32 HNSW graph, or nil when the index uses SQ8 only.
-func (t *TemporalVectorIndex) FloatGraph() *hnsw.FloatGraph { return t.floatG }
-
-// EnableFloat32Mode switches an empty index to raw float32 HNSW. Call before the first Add
-// with VectorFloat; mutually exclusive with non-empty SQ8 data.
-func (t *TemporalVectorIndex) EnableFloat32Mode() error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if t.cfg.Type == HNSW_FLAT && t.floatG != nil {
-		return nil
-	}
-	if t.graph != nil && t.graph.Len() > 0 {
-		return fmt.Errorf("vector: EnableFloat32Mode: SQ8 index already has vectors")
-	}
-	t.cfg.Type = HNSW_FLAT
-	t.graph = nil
-	fg := hnsw.NewFloatGraph()
-	applyFloatGraphConfig(fg, t.cfg)
-	t.floatG = fg
-	return nil
+func setBeams[T hnsw.Elem](g *hnsw.Index[T], cfg IndexConfig) {
+	g.EfConstruction, g.EfSearch = cfg.EfConstruction, cfg.EfSearch
 }
 
-// VectorNodeCount returns the number of vectors in the active graph (SQ8 or float).
+// Graph returns the SQ8 graph, or nil when the index holds float32 vectors.
+func (t *TemporalVectorIndex) Graph() *hnsw.Graph { return t.graph }
+
+// FloatGraph returns the float32 graph, or nil when the index holds SQ8 vectors.
+func (t *TemporalVectorIndex) FloatGraph() *hnsw.FloatGraph { return t.floatG }
+
+// SetVector stores a copy of vec on e in the form this index holds.
+func (t *TemporalVectorIndex) SetVector(e *core.Edge, vec []float32) {
+	if t.floatG != nil {
+		e.Vector, e.VectorFloat = nil, append([]float32(nil), vec...)
+	} else {
+		e.Vector, e.VectorFloat = QuantizeSQ8(vec), nil
+	}
+}
+
+// VectorNodeCount returns the number of edges with a current vector.
 func (t *TemporalVectorIndex) VectorNodeCount() int {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
+	return t.lenLocked()
+}
+
+func (t *TemporalVectorIndex) lenLocked() int {
 	if t.floatG != nil {
 		return t.floatG.Len()
 	}
-	if t.graph != nil {
-		return t.graph.Len()
-	}
-	return 0
+	return t.graph.Len()
 }
 
-// Has reports whether id is present in the temporal vector index.
-func (t *TemporalVectorIndex) Has(id uint64) bool {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	_, ok := t.meta[id]
-	return ok
+func (t *TemporalVectorIndex) slotLocked(id uint64) (uint32, bool) {
+	if t.floatG != nil {
+		return t.floatG.Slot(id)
+	}
+	return t.graph.Slot(id)
 }
 
-// IndexedIDs returns a snapshot of all edge IDs currently in the vector index.
-func (t *TemporalVectorIndex) IndexedIDs() []uint64 {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	out := make([]uint64, 0, len(t.meta))
-	for id := range t.meta {
-		out = append(out, id)
+// currentLocked returns the indexed vector of id, which is only valid until the next write.
+func (t *TemporalVectorIndex) currentLocked(id uint64) (v embedding, ok bool) {
+	if t.floatG != nil {
+		v.f32, ok = t.floatG.Lookup(id)
+	} else {
+		v.q8, ok = t.graph.Lookup(id)
 	}
-	return out
+	return v, ok
 }
 
-// insertSQ8Locked adds a quantized vector to the SQ8 graph. t.mu must be held.
-func (t *TemporalVectorIndex) insertSQ8Locked(id uint64, vec []int8, validFrom, validTo, commitT int64) error {
-	if id > maxIndexedEdgeID {
-		return fmt.Errorf("vector: edge id %d exceeds max supported id %d", id, maxIndexedEdgeID)
+func (t *TemporalVectorIndex) setMetaLocked(e *core.Edge) {
+	s, ok := t.slotLocked(e.ID)
+	if !ok {
+		return
 	}
-	if t.floatG != nil && t.floatG.Len() > 0 {
-		return fmt.Errorf("vector: cannot add SQ8 vector to non-empty float32 index")
+	if n := int(s) + 1; n > len(t.meta) {
+		t.meta = append(t.meta, make([]edgeMeta, n-len(t.meta))...)
 	}
-	if t.graph == nil {
-		t.graph = hnsw.NewGraph()
-		applySQ8GraphConfig(t.graph, t.cfg)
+	t.meta[s] = edgeMeta{e.CommitT, e.ValidFrom, e.ValidTo, e.CommitT}
+	if past := t.past[e.ID]; len(past) > 0 {
+		t.meta[s].firstCommitT = min(past[0].commitT, e.CommitT)
 	}
-	if d := t.graph.Dims(); d > 0 && d != len(vec) {
-		return fmt.Errorf("vector: dimension mismatch index=%d edge=%d", d, len(vec))
-	}
-	if _, exists := t.meta[id]; exists {
+}
+
+func (t *TemporalVectorIndex) removeNodeLocked(id uint64) {
+	if t.floatG != nil {
+		t.floatG.Delete(id)
+	} else {
 		t.graph.Delete(id)
 	}
-	t.graph.Add(hnsw.MakeNode(id, vec))
-	t.meta[id] = edgeMeta{ValidFrom: validFrom, ValidTo: validTo}
-	if commitT > t.maxCommitT {
-		t.maxCommitT = commitT
-	}
-	return nil
 }
 
-// addLocked inserts one edge vector. t.mu must be held.
-func (t *TemporalVectorIndex) addLocked(e *core.Edge) error {
-	if e.ID > maxIndexedEdgeID {
+// checkLocked reports why e cannot be indexed, given the index's dimension (0 if none yet).
+func (t *TemporalVectorIndex) checkLocked(e *core.Edge, dims int) error {
+	switch n := len(e.Vector) + len(e.VectorFloat); {
+	case e.ID > maxIndexedEdgeID:
 		return fmt.Errorf("vector: edge id %d exceeds max supported id %d", e.ID, maxIndexedEdgeID)
-	}
-	if len(e.Vector) > 0 && len(e.VectorFloat) > 0 {
-		return fmt.Errorf("vector: edge cannot have both Vector and VectorFloat")
-	}
-	if len(e.Vector) == 0 && len(e.VectorFloat) == 0 {
-		return nil
-	}
-
-	if len(e.VectorFloat) > 0 {
-		if t.cfg.Type == HNSW_FLAT {
-			vec := make([]float32, len(e.VectorFloat))
-			copy(vec, e.VectorFloat)
-			if t.graph != nil && t.graph.Len() > 0 {
-				return fmt.Errorf("vector: cannot add float32 vector to non-empty SQ8 index")
-			}
-			if t.floatG == nil {
-				return fmt.Errorf("vector: float graph not initialized")
-			}
-			if d := t.floatG.Dims(); d > 0 && d != len(vec) {
-				return fmt.Errorf("vector: dimension mismatch index=%d edge=%d", d, len(vec))
-			}
-			if _, exists := t.meta[e.ID]; exists {
-				t.floatG.Delete(e.ID)
-			}
-			t.floatG.Add(hnsw.MakeFloatNode(e.ID, vec))
-			t.meta[e.ID] = edgeMeta{ValidFrom: e.ValidFrom, ValidTo: e.ValidTo}
-			if e.CommitT > t.maxCommitT {
-				t.maxCommitT = e.CommitT
-			}
-			return nil
-		}
-		q8 := QuantizeSQ8(e.VectorFloat)
-		vec := make([]int8, len(q8))
-		copy(vec, q8)
-		return t.insertSQ8Locked(e.ID, vec, e.ValidFrom, e.ValidTo, e.CommitT)
-	}
-
-	if t.cfg.Type != HNSW_SQ8 {
-		return fmt.Errorf("vector: index is configured for raw float32; cannot add SQ8 Vector")
-	}
-
-	vec := make([]int8, len(e.Vector))
-	copy(vec, e.Vector)
-	return t.insertSQ8Locked(e.ID, vec, e.ValidFrom, e.ValidTo, e.CommitT)
-}
-
-// UpdateTemporalMeta updates validity bounds for an already-indexed edge without
-// deleting/re-inserting the HNSW node (avoids graph churn on CloseEdge).
-func (t *TemporalVectorIndex) UpdateTemporalMeta(id uint64, validFrom, validTo, commitT int64) error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	meta, ok := t.meta[id]
-	if !ok {
-		return fmt.Errorf("vector: edge id %d not in index", id)
-	}
-	meta.ValidFrom = validFrom
-	meta.ValidTo = validTo
-	t.meta[id] = meta
-	if commitT > t.maxCommitT {
-		t.maxCommitT = commitT
+	case len(e.Vector) > 0 && len(e.VectorFloat) > 0:
+		return fmt.Errorf("vector: edge %d has both Vector and VectorFloat", e.ID)
+	case t.floatG != nil && len(e.Vector) > 0:
+		return fmt.Errorf("vector: edge %d has an SQ8 vector but the index is float32", e.ID)
+	case n > 0 && dims > 0 && n != dims:
+		return fmt.Errorf("vector: dimension mismatch index=%d edge=%d", dims, n)
 	}
 	return nil
 }
 
-// Add inserts an edge vector into the index (no-op if both Vector and VectorFloat are empty).
-func (t *TemporalVectorIndex) Add(e *core.Edge) error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.addLocked(e)
-}
+// Add makes e the current version of its edge without recording history (no-op if it has no
+// vector). Writers that replace a stored version use Apply.
+func (t *TemporalVectorIndex) Add(e *core.Edge) error { return t.Apply(e, nil) }
 
-// AddBatch indexes many edges while holding the index mutex once (faster than repeated Add for large batches).
-func (t *TemporalVectorIndex) AddBatch(edges []*core.Edge) error {
-	for _, e := range edges {
-		// Per-edge lock so searches can interleave during large ingests.
-		if err := t.Add(e); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// MaxCommitT returns the largest CommitT among edges indexed in this vector layer.
-func (t *TemporalVectorIndex) MaxCommitT() int64 {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	return t.maxCommitT
-}
-
-// Remove deletes an edge ID from the index.
+// Remove erases an edge and its history from the index.
 func (t *TemporalVectorIndex) Remove(id uint64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.floatG != nil && t.floatG.Delete(id) {
-		delete(t.meta, id)
-		return
-	}
-	if t.graph != nil && t.graph.Delete(id) {
-		delete(t.meta, id)
-	}
+	t.removeNodeLocked(id)
+	delete(t.past, id)
+	delete(t.detached, id)
 }
 
-// Search runs k-NN with optional temporal validity and Roaring membership filter.
+// Search runs k-NN over current versions with optional valid-time and membership filters.
 func (t *TemporalVectorIndex) Search(q []float32, k int, validAt int64, filter *roaring.Bitmap) ([]SearchResult, error) {
-	if k <= 0 {
-		return nil, nil
-	}
-
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-
-	useFloat := t.floatG != nil && t.floatG.Len() > 0
-	useInt8 := t.graph != nil && t.graph.Len() > 0
-	if !useFloat && !useInt8 {
-		return nil, nil
-	}
-
-	filterFn := func(id uint64) bool {
-		if validAt != NoTemporalFilter {
-			m, ok := t.meta[id]
-			if !ok {
-				return false
-			}
-			if !core.ValidAt(m.ValidFrom, m.ValidTo, validAt) {
-				return false
-			}
-		}
-		if filter != nil {
-			if id > 0xFFFFFFFF {
-				return false
-			}
-			if !filter.Contains(uint32(id)) {
-				return false
-			}
-		}
-		return true
-	}
-
-	if useFloat {
-		if d := t.floatG.Dims(); d > 0 && len(q) != d {
-			return nil, fmt.Errorf("vector: query dim %d != index dim %d", len(q), d)
-		}
-		raw := t.floatG.SearchFiltered(q, k, filterFn)
-		if len(raw) < k {
-			raw = t.exactFloatLocked(q, k, filterFn, raw)
-		}
-		out := make([]SearchResult, len(raw))
-		for i, r := range raw {
-			out[i] = SearchResult{ID: r.Key, Distance: r.Distance}
-		}
-		return out, nil
-	}
-
-	q8 := QuantizeSQ8(q)
-	if d := t.graph.Dims(); d > 0 && len(q) != d {
-		return nil, fmt.Errorf("vector: query dim %d != index dim %d", len(q), d)
-	}
-	raw := t.graph.SearchFiltered(q8, k, filterFn)
-	if len(raw) < k {
-		raw = t.exactSQ8Locked(q8, k, filterFn, raw)
-	}
-	out := make([]SearchResult, len(raw))
-	for i, r := range raw {
-		out[i] = SearchResult{ID: r.Key, Distance: r.Distance}
-	}
-	return out, nil
+	return t.SearchView(q, k, View{ValidAt: validAt, Members: filter})
 }
 
 // SearchWithRange is like Search but quantizes the query with QuantizeSQ8Range(q, qmin, qmax).
 // Use when indexed vectors were stored with QuantizeSQ8Range using the same bounds (e.g. SIFT).
 // For raw float32 indexes, qmin/qmax are ignored and the query is used as-is.
 func (t *TemporalVectorIndex) SearchWithRange(q []float32, k int, validAt int64, filter *roaring.Bitmap, qmin, qmax float32) ([]SearchResult, error) {
-	if k <= 0 {
-		return nil, nil
-	}
-
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-
-	if t.floatG != nil && t.floatG.Len() > 0 {
-		return t.searchFloatLocked(q, k, validAt, filter)
-	}
-	if t.graph == nil || t.graph.Len() == 0 {
-		return nil, nil
-	}
-
-	q8 := QuantizeSQ8Range(q, qmin, qmax)
-	if d := t.graph.Dims(); d > 0 && len(q) != d {
-		return nil, fmt.Errorf("vector: query dim %d != index dim %d", len(q), d)
-	}
-
-	filterFn := func(id uint64) bool {
-		if validAt != NoTemporalFilter {
-			m, ok := t.meta[id]
-			if !ok {
-				return false
-			}
-			if !core.ValidAt(m.ValidFrom, m.ValidTo, validAt) {
-				return false
-			}
-		}
-		if filter != nil {
-			if id > 0xFFFFFFFF {
-				return false
-			}
-			if !filter.Contains(uint32(id)) {
-				return false
-			}
-		}
-		return true
-	}
-
-	raw := t.graph.SearchFiltered(q8, k, filterFn)
-	if len(raw) < k {
-		raw = t.exactSQ8Locked(q8, k, filterFn, raw)
-	}
-	out := make([]SearchResult, len(raw))
-	for i, r := range raw {
-		out[i] = SearchResult{ID: r.Key, Distance: r.Distance}
-	}
-	return out, nil
-}
-
-func (t *TemporalVectorIndex) exactSQ8Locked(q8 []int8, k int, filterFn func(uint64) bool, seed []hnsw.SearchResult) []hnsw.SearchResult {
-	type sc struct {
-		id uint64
-		d  float32
-	}
-	seen := make(map[uint64]struct{}, len(seed)+k)
-	best := make([]sc, 0, k)
-	distFn := t.graph.Distance
-	if distFn == nil {
-		distFn = hnsw.CosineDistance
-	}
-	insert := func(id uint64, d float32) {
-		if _, ok := seen[id]; ok {
-			return
-		}
-		seen[id] = struct{}{}
-		if len(best) < k {
-			best = append(best, sc{id, d})
-			for i := len(best) - 1; i > 0 && best[i].d < best[i-1].d; i-- {
-				best[i], best[i-1] = best[i-1], best[i]
-			}
-			return
-		}
-		if d >= best[k-1].d {
-			return
-		}
-		best[k-1] = sc{id, d}
-		for i := k - 1; i > 0 && best[i].d < best[i-1].d; i-- {
-			best[i], best[i-1] = best[i-1], best[i]
-		}
-	}
-	for _, r := range seed {
-		insert(r.Key, r.Distance)
-	}
-	for id := range t.meta {
-		if !filterFn(id) {
-			continue
-		}
-		vec, ok := t.graph.Lookup(id)
-		if !ok {
-			continue
-		}
-		insert(id, distFn(q8, vec))
-	}
-	out := make([]hnsw.SearchResult, len(best))
-	for i, b := range best {
-		out[i] = hnsw.SearchResult{Node: hnsw.Node{Key: b.id}, Distance: b.d}
-	}
-	return out
-}
-
-func (t *TemporalVectorIndex) exactFloatLocked(q []float32, k int, filterFn func(uint64) bool, seed []hnsw.FloatSearchResult) []hnsw.FloatSearchResult {
-	type sc struct {
-		id uint64
-		d  float32
-	}
-	seen := make(map[uint64]struct{}, len(seed)+k)
-	best := make([]sc, 0, k)
-	distFn := t.floatG.Distance
-	if distFn == nil {
-		distFn = hnsw.CosineFloat32
-	}
-	insert := func(id uint64, d float32) {
-		if _, ok := seen[id]; ok {
-			return
-		}
-		seen[id] = struct{}{}
-		if len(best) < k {
-			best = append(best, sc{id, d})
-			for i := len(best) - 1; i > 0 && best[i].d < best[i-1].d; i-- {
-				best[i], best[i-1] = best[i-1], best[i]
-			}
-			return
-		}
-		if d >= best[k-1].d {
-			return
-		}
-		best[k-1] = sc{id, d}
-		for i := k - 1; i > 0 && best[i].d < best[i-1].d; i-- {
-			best[i], best[i-1] = best[i-1], best[i]
-		}
-	}
-	for _, r := range seed {
-		insert(r.Key, r.Distance)
-	}
-	for id := range t.meta {
-		if !filterFn(id) {
-			continue
-		}
-		vec, ok := t.floatG.Lookup(id)
-		if !ok {
-			continue
-		}
-		insert(id, distFn(q, vec))
-	}
-	out := make([]hnsw.FloatSearchResult, len(best))
-	for i, b := range best {
-		out[i] = hnsw.FloatSearchResult{FloatNode: hnsw.FloatNode{Key: b.id}, Distance: b.d}
-	}
-	return out
-}
-
-func (t *TemporalVectorIndex) searchFloatLocked(q []float32, k int, validAt int64, filter *roaring.Bitmap) ([]SearchResult, error) {
-	if d := t.floatG.Dims(); d > 0 && len(q) != d {
-		return nil, fmt.Errorf("vector: query dim %d != index dim %d", len(q), d)
-	}
-	filterFn := func(id uint64) bool {
-		if validAt != NoTemporalFilter {
-			m, ok := t.meta[id]
-			if !ok {
-				return false
-			}
-			if !core.ValidAt(m.ValidFrom, m.ValidTo, validAt) {
-				return false
-			}
-		}
-		if filter != nil {
-			if id > 0xFFFFFFFF {
-				return false
-			}
-			if !filter.Contains(uint32(id)) {
-				return false
-			}
-		}
-		return true
-	}
-	raw := t.floatG.SearchFiltered(q, k, filterFn)
-	if len(raw) < k {
-		raw = t.exactFloatLocked(q, k, filterFn, raw)
-	}
-	out := make([]SearchResult, len(raw))
-	for i, r := range raw {
-		out[i] = SearchResult{ID: r.Key, Distance: r.Distance}
-	}
-	return out, nil
+	quantize := func(q []float32) []int8 { return QuantizeSQ8Range(q, qmin, qmax) }
+	return t.search(q, quantize, k, View{ValidAt: validAt, Members: filter})
 }
 
 // ExpectedDims returns the current index dimensions (0 means unset).
 func (t *TemporalVectorIndex) ExpectedDims() int {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
+	return t.dimsLocked()
+}
+
+func (t *TemporalVectorIndex) dimsLocked() int {
 	if t.floatG != nil {
 		return t.floatG.Dims()
 	}
-	if t.graph != nil {
-		return t.graph.Dims()
-	}
-	return 0
+	return t.graph.Dims()
 }
 
-// ValidateBatch checks IDs and vector dimensionality before persistence/indexing.
+// ValidateBatch reports whether every edge can be indexed, so that callers can reject a batch
+// before persisting any of it.
 func (t *TemporalVectorIndex) ValidateBatch(edges []*core.Edge) error {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-
-	expected := 0
-	if t.floatG != nil {
-		expected = t.floatG.Dims()
-	} else if t.graph != nil {
-		expected = t.graph.Dims()
-	}
-
+	dims := t.dimsLocked()
 	for _, e := range edges {
-		if e.ID > maxIndexedEdgeID {
-			return fmt.Errorf("vector: edge id %d exceeds max supported id %d", e.ID, maxIndexedEdgeID)
-		}
-		dims := 0
-		if len(e.VectorFloat) > 0 {
-			dims = len(e.VectorFloat)
-		} else if len(e.Vector) > 0 {
-			dims = len(e.Vector)
+		if err := t.checkLocked(e, dims); err != nil {
+			return err
 		}
 		if dims == 0 {
-			continue
-		}
-		if expected == 0 {
-			expected = dims
-			continue
-		}
-		if dims != expected {
-			return fmt.Errorf("vector: dimension mismatch index=%d edge=%d", expected, dims)
+			dims = len(e.Vector) + len(e.VectorFloat)
 		}
 	}
 	return nil
