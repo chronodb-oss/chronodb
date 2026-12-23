@@ -1,11 +1,13 @@
 # Stage 1: Build (pin patch release for stdlib CVE fixes; bump when newer 1.26.x is out)
-FROM golang:1.26.12-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine AS builder
 WORKDIR /app
-RUN apk add --no-cache gcc musl-dev
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=1 GOOS=linux go build -ldflags="-s -w" -o chronod ./cmd/chronod
+# Pure Go, so any platform can build for any other without emulation.
+ARG TARGETOS TARGETARCH VERSION=dev
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
+	-ldflags="-s -w -X github.com/chronodb-oss/chronodb/internal/server.Version=$VERSION" -o chronod ./cmd/chronod
 
 # Stage 2: Runtime
 FROM alpine:3.21

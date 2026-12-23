@@ -12,9 +12,13 @@ coverage.out
 *.log
 
 # Large datasets and benchmark outputs
-datasets/
+**/datasets/
 bench/sift/results/
 bench/sift/results.json
+
+# Not needed to build chronod
+docs/
+examples/
 
 # Python/cache noise
 __pycache__/

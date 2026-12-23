@@ -606,13 +606,16 @@ func edgeError(op string, err error) error {
 	}
 }
 
+// Version is what Health reports. Release builds set it with the linker, see the Dockerfile.
+var Version = "dev"
+
 func (s *Service) Health(ctx context.Context, req *chronodbv1.HealthRequest) (*chronodbv1.HealthResponse, error) {
 	_ = ctx
 	_ = req
 	return &chronodbv1.HealthResponse{
 		Status:        "ok",
 		UptimeSeconds: float32(time.Since(s.startedAt).Seconds()),
-		Version:       "dev",
+		Version:       Version,
 	}, nil
 }
 

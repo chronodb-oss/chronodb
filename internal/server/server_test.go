@@ -213,6 +213,18 @@ func TestStreamProjectionAndRunBenchmark(t *testing.T) {
 	}
 }
 
+func TestHealthReportsTheReleaseVersion(t *testing.T) {
+	defer func(v string) { Version = v }(Version)
+	Version = "1.2.3"
+	health, err := seedService(t).Health(context.Background(), &chronodbv1.HealthRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if health.GetVersion() != "1.2.3" {
+		t.Fatalf("version = %q, want 1.2.3", health.GetVersion())
+	}
+}
+
 func TestSessionAndConnectionSettingsFlow(t *testing.T) {
 	svc := seedService(t)
 
