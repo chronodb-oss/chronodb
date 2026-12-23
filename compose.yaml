@@ -1,0 +1,42 @@
+# ChronoDB together with Meridian, its web UI:
+#
+#   docker compose up --build --wait
+#
+# Then open http://localhost:3000/ui/. ChronoDB itself listens on localhost:50051 for your own code.
+name: chronodb
+
+services:
+  chronodb:
+    build: .
+    environment:
+      # Optional. Without a password anyone who can reach the port can read and write. The ports below
+      # are open to this computer only, so set one before you change that.
+      CHRONODB_PASSWORD: ${CHRONODB_PASSWORD:-}
+      CHRONODB_ALLOW_INSECURE: "1"
+    ports:
+      - "127.0.0.1:${CHRONODB_PORT:-50051}:50051"
+    volumes:
+      - data:/data
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "50051"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    stop_grace_period: 45s # chronod takes up to 30 s to finish requests before it closes its files
+    restart: unless-stopped
+
+  meridian:
+    build: https://github.com/chronodb-oss/meridian.git#main
+    environment:
+      CHRONODB_GRPC_ADDR: chronodb:50051
+      CHRONODB_PASSWORD: ${CHRONODB_PASSWORD:-}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
+    ports:
+      - "127.0.0.1:${MERIDIAN_PORT:-3000}:3000"
+    depends_on:
+      chronodb:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  data:

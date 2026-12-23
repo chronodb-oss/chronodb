@@ -52,6 +52,18 @@ go run ./cmd/chronod --db ./data
 
 `chronod` listens on `127.0.0.1:50051`. Stop it with Ctrl-C. Shutdown flushes a vector snapshot to `data/hnsw.snap` and closes the store.
 
+### With Docker, and a web UI
+
+This starts ChronoDB together with [Meridian](https://github.com/chronodb-oss/meridian), a web UI for looking around in it:
+
+```bash
+docker compose up --build --wait
+```
+
+Open http://localhost:3000/ui/. ChronoDB listens on `localhost:50051` for your own code. Both accept connections from your computer only. The data stays in a Docker volume after `docker compose down`; adding `--volumes` deletes it.
+
+Set `CHRONODB_PASSWORD` to use a password, and `MERIDIAN_PORT` or `CHRONODB_PORT` if a port is taken. Meridian has no sign-in of its own: anyone who can open it can read the database.
+
 ### Authentication
 
 Set `CHRONODB_PASSWORD` to require a session token on every RPC except `Health` and `Login`:
@@ -65,7 +77,7 @@ Clients call `Login` with that password, then send the returned token as gRPC me
 
 Binding a non-loopback address (for example `0.0.0.0:50051` in Docker) **requires** `CHRONODB_PASSWORD`. For lab-only open access, pass `--allow-insecure` or set `CHRONODB_ALLOW_INSECURE=1`. Optional TLS: `-tls-cert` and `-tls-key`.
 
-Docker Compose should set `CHRONODB_PASSWORD` on the chronodb service and have the app log in and attach the token on every call. Existing `./data` volumes created as root need `chown` to the `chronodb` user after upgrading the image.
+Existing data volumes created as root need `chown` to the `chronodb` user after upgrading the image.
 
 To install the binaries without cloning:
 
