@@ -76,17 +76,17 @@ func NewTemporalVectorIndexFromConfig(cfg IndexConfig) *TemporalVectorIndex {
 	if cfg.Type == HNSW_FLAT {
 		t.floatG = hnsw.New[float32](metric)
 		t.floatG.M = cfg.M
-		setBeams(t.floatG, cfg)
+		setParams(t.floatG, cfg)
 	} else {
 		t.graph = hnsw.New[int8](metric)
 		t.graph.M = cfg.M
-		setBeams(t.graph, cfg)
+		setParams(t.graph, cfg)
 	}
 	return t
 }
 
-func setBeams[T hnsw.Elem](g *hnsw.Index[T], cfg IndexConfig) {
-	g.EfConstruction, g.EfSearch = cfg.EfConstruction, cfg.EfSearch
+func setParams[T hnsw.Elem](g *hnsw.Index[T], cfg IndexConfig) {
+	g.EfConstruction, g.EfSearch, g.NoGroups = cfg.EfConstruction, cfg.EfSearch, cfg.NoGroups
 }
 
 // Graph returns the SQ8 graph, or nil when the index holds float32 vectors.

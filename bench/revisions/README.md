@@ -39,7 +39,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o revisions ./bench/revisions
 
 The output records the CPU, core count, Go version and commit. It does not record the host name. Only compare numbers from the same machine.
 
-Useful flags: `-float` (float32 instead of SQ8), `-ef 16,64,256` (measure several beam widths on one index), `-sync` (fsync every write, as `chronod` does), `-revisions 1,50`, and `-vectors` with `-queries` to use fvecs files such as SIFT. Vectors are scaled to length 1. `-h` lists the rest.
+Useful flags: `-float` (float32 instead of SQ8), `-ef 16,64,256` (measure several beam widths on one index), `-sync` (fsync every write, as `chronod` does), `-no-groups` (give every revision its own graph node, to measure what grouping them gains), `-revisions 1,50`, and `-vectors` with `-queries` to use fvecs files such as SIFT. Vectors are scaled to length 1. `-h` lists the rest.
 
 ## Comparing with hnswlib and Qdrant
 
@@ -139,3 +139,55 @@ Where ChronoDB loses:
 - Qdrant is faster for one tenant.
 - SQ8 recall stays between 0.90 and 0.94 for current facts, because results are not re-ranked with exact vectors.
 - At 50 revisions, searches of the past with `valid_at` scan instead of walking the graph. One at a time that is about as fast, but with 16 clients it answers about a third fewer queries per second with float32, and almost half fewer with SQ8.
+
+## What grouping revisions gains
+
+The index puts revisions with nearly the same vector on one graph node. `-no-groups` turns that off and gives every revision a node of its own. Everything else stays the same, including the choice between walking the graph and scanning.
+
+Measured on 2026-12-22 on AWS c7i.4xlarge machines: 1,000,000 rows of SIFT vectors, float32, 1,000 queries, rows loaded from the store. `Edit` is how far each revision moves the vector (`-drift`), as a share of its length. Cells give recall@10 / p50 in ms / queries per second with 16 clients. The last column compares queries per second at the same ef_search. No run returned a wrong result.
+
+| Edit | Revisions | Query | ef_search | Grouped | Not grouped | QPS gain |
+|---|---:|---|---:|---:|---:|---:|
+| 1% | 20 | Now | 16 | 0.902 / 0.22 / 30,540 | 0.968 / 0.73 / 14,277 | 2.1x |
+| 1% | 20 | Now | 64 | 0.993 / 0.51 / 21,704 | 0.999 / 2.35 / 4,483 | 4.8x |
+| 1% | 20 | Past, `valid_at` | 16 | 0.902 / 0.24 / 30,903 | 0.966 / 0.70 / 14,127 | 2.2x |
+| 1% | 20 | Past, `valid_at` | 64 | 0.993 / 0.51 / 21,213 | 0.999 / 2.39 / 4,742 | 4.5x |
+| 1% | 50 | Now | 16 | 0.940 / 0.27 / 31,453 | 0.980 / 1.19 / 8,902 | 3.5x |
+| 1% | 50 | Now | 64 | 0.997 / 0.73 / 15,519 | 1.000 / 3.91 / 2,068 | 7.5x |
+| 1% | 50 | Past, `valid_at` | 16 | 0.938 / 0.24 / 31,431 | 0.978 / 1.14 / 9,458 | 3.3x |
+| 1% | 50 | Past, `valid_at` | 64 | 0.996 / 0.66 / 17,187 | 1.000 / 3.84 / 2,088 | 8.2x |
+| 5% | 5 | Now | 16 | 0.914 / 0.34 / 26,556 | 0.956 / 0.42 / 23,546 | 1.1x |
+| 5% | 5 | Now | 64 | 0.994 / 0.94 / 11,794 | 0.997 / 1.18 / 8,941 | 1.3x |
+| 5% | 5 | Past, `valid_at` | 16 | 0.896 / 0.32 / 28,469 | 0.946 / 0.37 / 25,596 | 1.1x |
+| 5% | 5 | Past, `valid_at` | 64 | 0.991 / 0.83 / 13,745 | 0.996 / 1.06 / 10,201 | 1.3x |
+| 5% | 20 | Now | 16 | 0.985 / 0.91 / 12,096 | 0.994 / 1.34 / 7,710 | 1.6x |
+| 5% | 20 | Now | 64 | 1.000 / 2.50 / 4,751 | 0.9998 / 3.87 / 2,838 | 1.7x |
+| 5% | 20 | Past, `valid_at` | 16 | 0.974 / 0.62 / 17,513 | 0.988 / 0.83 / 12,456 | 1.4x |
+| 5% | 20 | Past, `valid_at` | 64 | 0.9997 / 1.74 / 6,822 | 1.000 / 2.63 / 4,242 | 1.6x |
+| 5% | 50 | Now | 16 | 0.993 / 2.86 / 3,845 | 0.998 / 4.90 / 1,920 | 2.0x |
+| 5% | 50 | Now | 64 | 1.000 / 4.02 / 2,043 | 1.000 / 3.99 / 2,024 | 1.0x |
+| 5% | 50 | Past, `valid_at` | 16 | 0.992 / 1.27 / 8,741 | 0.997 / 1.91 / 5,409 | 1.6x |
+| 5% | 50 | Past, `valid_at` | 64 | 1.000 / 4.03 / 2,045 | 1.000 / 4.02 / 2,048 | 1.0x |
+
+Without grouping the graph always has 1,000,000 nodes. With it:
+
+| Edit | Revisions | Graph nodes | Supersedes/s, grouped | Not grouped |
+|---|---:|---:|---:|---:|
+| 1% | 20 | 73,939 | 2,417 | 1,800 |
+| 1% | 50 | 56,871 | 2,782 | 2,180 |
+| 5% | 5 | 497,439 | 1,400 | 1,286 |
+| 5% | 20 | 419,044 | 1,965 | 1,786 |
+| 5% | 50 | 384,750 | 2,099 | 2,049 |
+
+What this shows:
+
+- **The smaller the edits, the bigger the gain.** At 1% edits and 50 revisions, 20,000 facts need about 57,000 nodes. At 5% they need about 385,000, because most revisions have moved too far to share a node.
+- **At the same ef_search, grouping often costs a little recall**, so the last column overstates the gain. A fairer comparison for 1% edits and 50 revisions is ef_search 64 with grouping against 16 without: 0.997 recall in 0.73 ms against 0.980 in 1.19 ms.
+- **At 5% edits, 50 revisions and ef_search 64 there is no gain.** A recall of 1.000 at the same speed suggests that both settings scanned instead of walking the graph.
+- **SQ8 at 5% edits gains less**: 1.5 times the queries per second for current facts at 20 revisions and ef_search 64, and 1.2 times at 5.
+- **Searches for one tenant gain nothing.** They scan the tenant's rows either way.
+- **Fetching 100 rows without a time filter is slower with grouping**, by 20 to 45% at p50 in most float32 runs, and by up to 86% at 1% edits and 50 revisions, one query at a time. With 16 clients it is within 8%.
+- **`as_of` is not in the table.** It gains roughly as much as `valid_at`, with one exception: at 5% edits, 50 revisions and ef_search 64 it took about 9.6 ms with and without grouping, against 4.10 ms in the results above. A recall of 1.000 suggests that it scanned this time.
+- With one revision per fact the two settings are within 5% of each other.
+
+Each pair of runs, with and without grouping, used one machine. The runs with grouping at 5% edits were repeated. For float32, p50 differed by up to 15% and recall by up to 0.002. For SQ8, p50 differed by up to 36% for one tenant and 20% for other queries, and recall by up to 0.004. The other runs were made once.

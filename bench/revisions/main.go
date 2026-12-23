@@ -55,6 +55,7 @@ type report struct {
 		EfBuild  int     `json:"ef_construction"`
 		Sync     bool    `json:"sync_writes"`
 		Clients  int     `json:"clients"`
+		Groups   bool    `json:"revision_groups"`
 	} `json:"settings"`
 	Runs []run `json:"runs"`
 }
@@ -72,6 +73,7 @@ type run struct {
 	Revisions       int      `json:"revisions_per_fact"`
 	Facts           int      `json:"facts"`
 	Rows            int      `json:"rows"`
+	GraphNodes      int      `json:"graph_nodes"` // below rows when revisions share a node
 	InsertPerSec    float64  `json:"inserts_per_sec"`
 	SupersedePerSec float64  `json:"supersedes_per_sec,omitempty"`
 	DiskBytes       int64    `json:"disk_bytes"`
@@ -108,6 +110,7 @@ func mainErr() error {
 	dims := flag.Int("dims", 128, "dimensions of generated vectors")
 	drift := flag.Float64("drift", 0.05, "distance between consecutive revisions of a fact (vectors have length 1)")
 	useFloat := flag.Bool("float", false, "index float32 vectors instead of the default SQ8")
+	noGroups := flag.Bool("no-groups", false, "give every revision its own graph node, to measure what grouping them gains")
 	efs := flag.String("ef", "", "ef_search values to measure, such as 32,64,128 (empty: the engine default)")
 	sync := flag.Bool("sync", false, "fsync every write, as chronod does")
 	clients := flag.Int("clients", runtime.NumCPU(), "concurrent clients for the throughput numbers")
@@ -156,6 +159,7 @@ func mainErr() error {
 		cfg.Type = vector.HNSW_FLAT
 		rep.Settings.Index = "float32 cosine"
 	}
+	cfg.NoGroups = *noGroups
 	beams := []int{cfg.EfSearch}
 	if *efs != "" {
 		if beams, err = parseInts(*efs); err != nil {
@@ -165,10 +169,11 @@ func mainErr() error {
 	s := &rep.Settings
 	s.Dims, s.Rows, s.Queries, s.Tenants, s.Drift = len(base[0]), *rows, len(queries), *tenants, *drift
 	s.EfSearch, s.EfBuild, s.Sync, s.Clients = beams, cfg.EfConstruction, *sync, *clients
+	s.Groups = !*noGroups
 
 	m := rep.Machine
 	fmt.Printf("%s, %d logical CPUs, %s/%s, %s, commit %s\n", m.CPU, m.Cores, m.OS, m.Arch, m.Go, m.Commit)
-	fmt.Printf("%s vectors, %d dims, %s, ef_search %v, %d clients\n\n", s.Vectors, s.Dims, s.Index, s.EfSearch, s.Clients)
+	fmt.Printf("%s vectors, %d dims, %s, ef_search %v, %d clients, revision groups %t\n\n", s.Vectors, s.Dims, s.Index, s.EfSearch, s.Clients, s.Groups)
 	for _, v := range counts {
 		b := &bench{rng: rng, queries: queries, base: base[:*rows/v], revisions: v, tenants: *tenants,
 			drift: *drift, clients: *clients, float: *useFloat, efs: beams}
@@ -330,6 +335,12 @@ func (b *bench) run(parent string, cfg vector.IndexConfig, sync bool) (r *run, e
 	}
 	if b.revisions > 1 {
 		r.SupersedePerSec = float64(facts*(b.revisions-1)) / writing.Seconds()
+	}
+
+	if b.float {
+		r.GraphNodes = b.db.Indexer().Vectors().FloatGraph().Nodes()
+	} else {
+		r.GraphNodes = b.db.Indexer().Vectors().Graph().Nodes()
 	}
 
 	last := b.revisions - 1
@@ -538,7 +549,7 @@ func (r *run) print() {
 	if r.SupersedePerSec > 0 {
 		fmt.Printf(", %.0f supersedes/s", r.SupersedePerSec)
 	}
-	fmt.Printf(", %.0f MB on disk\n", float64(r.DiskBytes)/1e6)
+	fmt.Printf(", %d graph nodes, %.0f MB on disk\n", r.GraphNodes, float64(r.DiskBytes)/1e6)
 	fmt.Printf("  %-22s %4s %8s %9s %6s %6s %9s %9s %8s\n", "query", "ef", "live", "recall@10", "wrong", "short", "p50 ms", "p99 ms", "QPS")
 	for _, q := range r.Queries {
 		fmt.Printf("  %-22s %4d %8d %9.4f %6d %6d %9.3f %9.3f %8.0f\n", q.Name, q.Ef, q.Live, q.Recall, q.Wrong, q.Short, q.P50Ms, q.P99Ms, q.QPS)

@@ -317,6 +317,44 @@ func TestRevisionsShareANode(t *testing.T) {
 	}
 }
 
+// With NoGroups every revision has its own node, and answers stay right.
+func TestNoGroups(t *testing.T) {
+	const facts, revisions, dims = 300, 10, 16
+	r := rand.New(rand.NewSource(4))
+	g := New[float32](MetricL2)
+	g.Rng, g.NoGroups = r, true
+	vecs := map[uint64][]float32{}
+	for i := range uint64(facts) {
+		v := clustered[float32](r, dims)
+		for rev := range uint64(revisions) {
+			key := rev*facts + i
+			vecs[key] = v // exact copies group first, so they are the strictest case
+			if rev%2 == 1 {
+				vecs[key] = nudge(r, v, 0.6)
+			}
+			g.Add(MakeFloatNode(key, vecs[key]))
+		}
+	}
+	if g.Nodes() != g.Len() || g.Len() != facts*revisions {
+		t.Errorf("%d nodes for %d keys, want one each", g.Nodes(), g.Len())
+	}
+	last := func(key uint64) bool { return key/facts == revisions-1 }
+	found := 0
+	for range 100 {
+		q := clustered[float32](r, dims)
+		got := g.Search(q, 10, Filter{Match: func(s uint32) bool { return last(g.Key(s)) }})
+		for _, h := range got {
+			if !last(h.Key) {
+				t.Fatalf("key %d does not pass the filter", h.Key)
+			}
+		}
+		found += hits(got, nearest(g, vecs, q, 10, last))
+	}
+	if found < 950 {
+		t.Errorf("recall = %.3f", float64(found)/1000)
+	}
+}
+
 // Groups are bounded, so thousands of copies of one vector stay cheap to search and delete.
 func TestManyDuplicates(t *testing.T) {
 	g := NewGraph()

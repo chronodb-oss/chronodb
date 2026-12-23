@@ -10,7 +10,7 @@
 //
 //   - Near-duplicates share a graph node. A vector much closer to an existing node than that
 //     node is to its nearest neighbor joins the node's group and gets no links of its own.
-//     Fifty revisions of one fact therefore cost one graph node, instead of fifty that fill
+//     Small edits of one fact therefore share few graph nodes, instead of one each that fill
 //     each other's link lists and bury the version a search is looking for.
 //   - Deletes are lazy. A deleted node stays navigable until a sweep, spread over later
 //     writes, has rerouted every link that points at it. Then its slot is reused.
@@ -87,7 +87,10 @@ type Index[T Elem] struct {
 	M              int // links per node on upper layers; the base layer has 2M
 	EfConstruction int // beam width while inserting
 	EfSearch       int // beam width while searching
-	Rng            *rand.Rand
+	// NoGroups gives every vector a graph node of its own, as in the textbook structure. It is
+	// there to measure what groups gain, and does not break up groups that already exist.
+	NoGroups bool
+	Rng      *rand.Rand
 
 	space space[T]
 	dims  int
@@ -298,7 +301,7 @@ func (g *Index[T]) add(key uint64, vec []T) {
 			continue // nothing linkable here; keep descending from the same point
 		}
 		at = found[0]
-		if l == 0 {
+		if l == 0 && !g.NoGroups {
 			if n, ok := g.groupFor(vec, found); ok {
 				g.join(g.alloc(key, vec, scale), n)
 				return
