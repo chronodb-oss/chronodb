@@ -37,14 +37,14 @@ func (t *TemporalVectorIndex) ImportSnapshot(r io.Reader) error {
 		if t.floatG != nil {
 			return wrongType(HNSW_SQ8, HNSW_FLAT)
 		}
-		setBeams(g, t.cfg)
+		setParams(g, t.cfg)
 		next.graph = g
 		next.meta = make([]edgeMeta, g.Slots())
 	case fg != nil && fg.Len() > 0:
 		if t.floatG == nil {
 			return wrongType(HNSW_FLAT, HNSW_SQ8)
 		}
-		setBeams(fg, t.cfg)
+		setParams(fg, t.cfg)
 		next.floatG = fg
 		next.meta = make([]edgeMeta, fg.Slots())
 	}

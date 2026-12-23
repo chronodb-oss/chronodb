@@ -44,6 +44,7 @@ type IndexConfig struct {
 	M              int
 	EfConstruction int
 	EfSearch       int
+	NoGroups       bool // for measurements only, see hnsw.Index
 }
 
 // DefaultConfig matches prior NewGraph()+NewTemporalVectorIndex defaults: SQ8 cosine, M=16.
