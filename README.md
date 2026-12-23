@@ -158,6 +158,30 @@ func main() {
 
 `valid_to = 0` on ingest means the edge is still open. Replace it with `SupersedeEdge`, which closes the old edge and opens the new one at the same timestamp in one atomic write, or end it without a successor with `CloseEdge`. The two edges share a boundary and never overlap. Search at the earlier time returns the old payload. Search after the boundary returns the new one.
 
+## Example
+
+[`examples/time-travel`](examples/time-travel/main.go) replaces a fact, then asks about it at different times. It needs no download and no embedding model. With `chronod` running as in the quick start, without a password, run this in a second terminal:
+
+```bash
+go run ./examples/time-travel
+```
+
+```text
+Recorded: Ada works at Acme, from January 2022.
+Replaced: Ada works at Globex, from April 2024.
+
+Where does Ada work now?
+  Globex
+
+Where did Ada work in October 2023?
+  Acme
+
+Before we recorded the move, where did we think Ada works now?
+  Acme
+```
+
+The second question sets `valid_at` to October 2023. The third keeps `valid_at` at now, and sets `as_of` to the commit time of the first write. Each run adds two edges with a tag of its own, so you can run it again on the same database.
+
 ## The record
 
 A versioned vector edge is the only stored object.

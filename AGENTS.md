@@ -41,6 +41,7 @@ Zero means different things in different places:
 | `proto`, `gen` | The gRPC contract and its generated stubs |
 | `verify` | Production gates, see [verify/README.md](verify/README.md) |
 | `bench` | Benchmarks, each with its own README |
+| `examples` | Small clients for a running `chronod`. Their tests start a server and check the answers. |
 
 ## Rules that keep data correct
 
