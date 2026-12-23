@@ -54,15 +54,24 @@ go run ./cmd/chronod --db ./data
 
 ### With Docker, and a web UI
 
-This starts ChronoDB together with [Meridian](https://github.com/chronodb-oss/meridian), a web UI for looking around in it:
+This starts ChronoDB together with [Meridian](https://github.com/chronodb-oss/meridian), a web UI for looking around in it. You only need the Compose file:
 
 ```bash
-docker compose up --build --wait
+curl -O https://raw.githubusercontent.com/chronodb-oss/chronodb/main/compose.yaml
+docker compose up --wait
 ```
 
 Open http://localhost:3000/ui/. ChronoDB listens on `localhost:50051` for your own code. Both accept connections from your computer only. The data stays in a Docker volume after `docker compose down`; adding `--volumes` deletes it.
 
 Set `CHRONODB_PASSWORD` to use a password, and `MERIDIAN_PORT` or `CHRONODB_PORT` if a port is taken. Meridian has no sign-in of its own: anyone who can open it can read the database.
+
+To run only ChronoDB:
+
+```bash
+docker run --rm -p 127.0.0.1:50051:50051 -e CHRONODB_ALLOW_INSECURE=1 -v chronodb-data:/data chronodboss/chronodb:0.1
+```
+
+The images are [chronodboss/chronodb](https://hub.docker.com/r/chronodboss/chronodb) and [chronodboss/meridian](https://hub.docker.com/r/chronodboss/meridian), for Intel and ARM.
 
 ### Authentication
 
